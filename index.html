@@ -20,7 +20,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 input{width:100%;min-height:48px;padding:0 12px;border:2px solid var(--line);border-radius:12px;background:var(--card)}
 label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--pri);color:var(--onpri);display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap}
-header h1{margin:0 auto 0 0;font-size:22px;font-weight:800}
+header{justify-content:center}header h1{margin:0;width:100%;text-align:center;font-size:22px;font-weight:800}footer{text-align:center;padding:24px 16px 32px}
 header button{background:transparent;color:inherit;border-color:rgba(255,255,255,.35)}
 header button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
 main{max-width:1100px;margin:0 auto;padding:16px}
@@ -57,6 +57,7 @@ h2{font-size:22px;margin:22px 0 8px}
 <body>
 <header id="hd"></header>
 <main id="app"></main>
+<footer id="ft"></footer>
 <div id="modal"></div>
 <div id="ticket"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -129,7 +130,8 @@ function histHTML(){return S.hist.length?`<h2>Cierres anteriores</h2><ul class="
 function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
 const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['caja','Caja'],['carta','Carta'],['ajustes','Ajustes']];
 function render(){
- $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?TABS.map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('')+'<button data-a="out">Salir</button>':'<button data-a="pin">Soy el dueño</button>');
+ $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?TABS.map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('')+'<button data-a="out">Salir</button>':'');
+ $('#ft').innerHTML=V.admin?'':'<button data-a="pin">Acceder</button>';
  const t=V.admin?V.tab:'carta';
  $('#app').innerHTML=t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='ajustes'?ajustesHTML():(V.admin?'<h2 style="margin:0">Carta</h2>':'<h2 style="margin:0">Nuestra carta</h2>')+menuHTML(V.admin);
  if(V.err)$('#app').insertAdjacentHTML('afterbegin','<p class="err">'+esc(V.err)+'</p>');
