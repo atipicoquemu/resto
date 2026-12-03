@@ -59,6 +59,10 @@ h2{font-size:22px;margin:22px 0 8px}
 <main id="app"></main>
 <div id="modal"></div>
 <div id="ticket"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const uid=()=>Math.random().toString(36).slice(2,9);
 const $=s=>document.querySelector(s);
@@ -67,9 +71,25 @@ const K='rotiseria_v1';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function seed(){const c=['Pizzas','Viandas','Empanadas','Bebidas','Postres'].map(n=>({id:uid(),name:n}));const P=(i,n,p)=>({id:uid(),cat:c[i].id,name:n,price:p});
 return{pin:'1234',name:'Mi Rotisería',tables:8,cats:c,prods:[P(0,'Muzzarella',9000),P(0,'Napolitana',10500),P(0,'Fugazzeta',11000),P(1,'Milanesa con puré',8500),P(1,'Pollo al horno con papas',9000),P(2,'Empanada de carne',1400),P(2,'Empanada de jamón y queso',1400),P(3,'Gaseosa 500 ml',2200),P(3,'Agua 500 ml',1800),P(4,'Flan con dulce de leche',3500)],orders:[],caja:{open:false,start:0,sales:[],moves:[]},hist:[]}}
-let S;try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
-if(!S)S=seed();
-const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+firebase.initializeApp({apiKey:"AIzaSyC0JeEbO9f59gDwGlohBWPvBKGoWcUIhkw",authDomain:"atipico-89e39.firebaseapp.com",projectId:"atipico-89e39",storageBucket:"atipico-89e39.firebasestorage.app",messagingSenderId:"386981295472",appId:"1:386981295472:web:a95d64451773cdf3544bb5"});
+const auth=firebase.auth(),db=firebase.firestore();
+db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+const SITE=location.href.split('#')[0].split('?')[0];
+const NOCAJA=()=>({open:false,start:0,sales:[],moves:[]});
+let S={name:'Mi Rotisería',tables:8,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[]};
+let loaded=false,unsubs=[];
+const fail=e=>{console.error(e);V.err='No se pudo guardar o leer. Revisá la conexión.';render()};
+const save=()=>db.doc('carta/main').set({name:S.name,tables:S.tables,cats:S.cats,prods:S.prods}).catch(fail);
+db.doc('carta/main').onSnapshot(d=>{if(d.exists){const x=d.data();Object.assign(S,{name:x.name,tables:x.tables,cats:x.cats||[],prods:x.prods||[]})}loaded=true;V.err='';render()},fail);
+auth.onAuthStateChanged(u=>{
+ unsubs.forEach(f=>f());unsubs=[];V.admin=!!u;
+ if(u){if(V.tab=='carta')V.tab='pedidos';
+  db.doc('carta/main').get().then(d=>{if(!d.exists){const x=seed();S.cats=x.cats;S.prods=x.prods;save()}}).catch(()=>{});
+  unsubs.push(db.collection('orders').onSnapshot(q=>{S.orders=q.docs.map(d=>d.data());render()},fail));
+  unsubs.push(db.doc('caja/actual').onSnapshot(d=>{S.caja=d.exists?d.data():NOCAJA();render()},fail));
+  unsubs.push(db.collection('hist').onSnapshot(q=>{S.hist=q.docs.map(d=>d.data()).sort((a,b)=>b.ts-a.ts);render()},fail));
+ }else{S.orders=[];S.hist=[];S.caja=NOCAJA()}
+ if(M&&M.t=='login')M=null;E=null;render()});
 let V={admin:false,tab:'carta'},M=null,E=null,EC=null;
 const total=o=>o.items.reduce((a,i)=>a+i.price*i.qty,0);
 const openOrder=(t,m)=>S.orders.find(o=>o.type==t&&o.status!='paid'&&(t=='pedido'||o.mesa==m));
@@ -77,7 +97,7 @@ const openOrder=(t,m)=>S.orders.find(o=>o.type==t&&o.status!='paid'&&(t=='pedido
 /* ---------- vistas ---------- */
 function menuHTML(edit){
  let h=edit?`<div class="row"><button class="p" data-a="cat">+ Categoría</button></div>`:'';
- if(!S.cats.length)h+='<p class="mute">Todavía no hay productos. Entrá como dueño para armar la carta.</p>';
+ if(!S.cats.length)h+=`<p class="mute">${loaded?'Todavía no hay productos.':'Cargando carta…'}</p>`;
  S.cats.forEach(c=>{
   h+=`<h2 class="row">${esc(c.name)}${edit?`<button class="sp" data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
   S.prods.filter(p=>p.cat==c.id).forEach(p=>{h+=`<li><span>${esc(p.name)}</span><span class="dots"></span><span class="pr">${fmt(p.price)}</span>${edit?`<button data-a="prod" data-v="${p.id}">Editar</button>`:''}</li>`});
@@ -106,12 +126,14 @@ function cajaHTML(){
  <div class="row" style="margin-top:12px"><button class="p" data-a="move" data-v="in">+ Ingreso</button><button data-a="move" data-v="out">− Egreso</button><span class="mute">Inicial ${fmt(c.start)}</span></div>
  <h2>Movimientos</h2><ul class="menu">${[...c.sales.map(s=>({t:s.time,l:'Cobro · '+s.label+' ('+s.method+')',a:s.total})),...c.moves.map(m=>({t:m.time,l:(m.kind=='in'?'Ingreso · ':'Egreso · ')+m.concept,a:m.kind=='in'?m.amount:-m.amount}))].sort((a,b)=>b.t.localeCompare(a.t)).map(x=>`<li><span class="mute">${x.t}</span><span>${esc(x.l)}</span><span class="dots"></span><span class="pr">${fmt(x.a)}</span></li>`).join('')||'<li class="mute">Sin movimientos todavía.</li>'}</ul>`}
 function histHTML(){return S.hist.length?`<h2>Cierres anteriores</h2><ul class="menu">${S.hist.slice(0,15).map(h=>`<li><span>${esc(h.date)}</span><span class="dots"></span><span class="pr">Ventas ${fmt(h.sales)}</span></li>`).join('')}</ul>`:''}
-function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><label>PIN del dueño</label><input data-s="pin" inputmode="numeric" value="${esc(S.pin)}"><p class="mute">Los datos se guardan en este dispositivo y navegador. El PIN solo separa la vista del cliente de la tuya en pantalla.</p></div>`}
+function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
 const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['caja','Caja'],['carta','Carta'],['ajustes','Ajustes']];
 function render(){
  $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?TABS.map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('')+'<button data-a="out">Salir</button>':'<button data-a="pin">Soy el dueño</button>');
  const t=V.admin?V.tab:'carta';
  $('#app').innerHTML=t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='ajustes'?ajustesHTML():(V.admin?'<h2 style="margin:0">Carta</h2>':'<h2 style="margin:0">Nuestra carta</h2>')+menuHTML(V.admin);
+ if(V.err)$('#app').insertAdjacentHTML('afterbegin','<p class="err">'+esc(V.err)+'</p>');
+ if(t=='ajustes'&&V.admin)new QRCode($('#qr'),{text:SITE,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
  renderModal()}
 
 /* ---------- modales ---------- */
@@ -131,7 +153,7 @@ function renderModal(){
  const el=$('#modal');if(!M&&!E){el.className='';el.innerHTML='';return}
  el.className='on';
  if(M&&M.t!='pay'||!E){const m=M;let h='';
-  if(m.t=='pin')h=`<h2 style="margin:0">Ingresá tu PIN</h2><div class="stat" style="letter-spacing:8px;min-height:44px">${'●'.repeat(m.v.length)}</div>${m.err?'<div class="err">PIN incorrecto</div>':''}<div class="pad">${[1,2,3,4,5,6,7,8,9,'C',0,'OK'].map(k=>`<button data-a="key" data-v="${k}">${k}</button>`).join('')}</div><p><button data-a="x" style="width:100%">Cancelar</button></p>`;
+  if(m.t=='login')h=`<h2 style="margin:0">Ingresar</h2><label>Email</label><input type="email" data-o="M" data-f="email" value="${esc(m.email)}"><label>Contraseña</label><input type="password" data-o="M" data-f="pass" value="${esc(m.pass)}">${m.err?'<div class="err">Email o contraseña incorrectos.</div>':''}<div class="row" style="margin-top:14px"><button class="p" style="flex:1" data-a="login">Entrar</button><button data-a="x">Cancelar</button></div>`;
   if(m.t=='cat')h=`<h2 style="margin:0">${m.id?'Editar':'Nueva'} categoría</h2><label>Nombre</label><input data-o="M" data-f="name" value="${esc(m.name)}">${fbtn('saveCat',m.id,'delCat')}`;
   if(m.t=='prod')h=`<h2 style="margin:0">${m.id?'Editar':'Nuevo'} producto</h2><label>Nombre</label><input data-o="M" data-f="name" value="${esc(m.name)}"><label>Precio</label><input type="number" inputmode="decimal" data-o="M" data-f="price" data-n="1" value="${m.price}"><label>Categoría</label><div class="chips" style="flex-wrap:wrap">${S.cats.map(c=>`<button class="${c.id==m.cat?'p':''}" data-a="pcat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div>${fbtn('saveProd',m.id,'delProd')}`;
   if(m.t=='move')h=`<h2 style="margin:0">${m.kind=='in'?'Ingreso':'Egreso'} de caja</h2><label>Concepto</label><input data-o="M" data-f="concept" value="${esc(m.concept)}"><label>Monto</label><input type="number" inputmode="decimal" data-o="M" data-f="amount" data-n="1" value="${m.amount}">${m.err?'<div class="err">Completá concepto y monto.</div>':''}${fbtn('saveMove')}`;
@@ -161,16 +183,15 @@ function printT(kind,o,pay){
 /* ---------- acciones ---------- */
 function persistE(){
  const i=S.orders.findIndex(o=>o.id==E.id);
- if(E.type=='mesa'&&!E.items.length){if(i>-1)S.orders.splice(i,1)}
- else if(E.items.length||E.client){E.isNew=false;if(i>-1)S.orders[i]=E;else S.orders.push(E)}
- save()}
+ if(E.type=='mesa'&&!E.items.length){if(i>-1)S.orders.splice(i,1);db.collection('orders').doc(E.id).delete().catch(fail)}
+ else if(E.items.length||E.client){E.isNew=false;if(i>-1)S.orders[i]=E;else S.orders.push(E);db.collection('orders').doc(E.id).set(JSON.parse(JSON.stringify(E))).catch(fail)}}
 function newE(t,m){return{id:uid(),type:t,mesa:m,client:'',time:'',note:'',items:[],status:'open',ready:false,isNew:true}}
 function closeAll(){M=null;E=null;render()}
 const A={
  tab:v=>{V.tab=v;render()},
- pin:()=>{M={t:'pin',v:''};renderModal()},
- key:v=>{if(v=='C')M.v='';else if(v=='OK'||(v!='C'&&(M.v+v).length>=String(S.pin).length&&M.v+v==String(S.pin))){if(v!='OK')M.v+=v;if(M.v==String(S.pin)){V.admin=true;V.tab='pedidos';return closeAll()}M.v='';M.err=1}else{M.v+=v;M.err=0}renderModal()},
- out:()=>{V.admin=false;render()},
+ pin:()=>{M={t:'login',email:'',pass:''};renderModal()},
+ login:()=>{auth.signInWithEmailAndPassword(M.email,M.pass).catch(()=>{M.err=1;renderModal()})},
+ out:()=>auth.signOut(),
  x:()=>{M=null;E?editorRender():render()},
  newp:()=>{E=newE('pedido');editorRender()},
  mesa:v=>{E=JSON.parse(JSON.stringify(openOrder('mesa',+v)||newE('mesa',+v)));editorRender()},
@@ -180,7 +201,7 @@ const A={
  qty:v=>{const[p,d]=v.split(':'),i=E.items.find(i=>i.pid==p);i.qty+=+d;if(i.qty<1)E.items=E.items.filter(x=>x!=i);editorRender()},
  ready:()=>{E.ready=!E.ready;editorRender()},
  saveE:()=>{persistE();closeAll()},
- delE:()=>{S.orders=S.orders.filter(o=>o.id!=E.id);save();closeAll()},
+ delE:()=>{db.collection('orders').doc(E.id).delete().catch(fail);S.orders=S.orders.filter(o=>o.id!=E.id);closeAll()},
  printE:v=>{persistE();printT(v,E)},
  pay:()=>{persistE();M={t:'pay',method:'Efectivo',recv:''};renderModal()},
  pm:v=>{M.method=v;renderModal()},
@@ -188,19 +209,20 @@ const A={
  confirmPay:v=>{
   if(!S.caja.open){M.err=1;return renderModal()}
   const o=E,label=o.type=='mesa'?'Mesa '+o.mesa:(o.client||'Pedido');
-  S.caja.sales.push({id:o.id,label,total:total(o),method:M.method,time:new Date().toTimeString().slice(0,5)});
+  const sale={id:o.id,label,total:total(o),method:M.method,time:new Date().toTimeString().slice(0,5)};S.caja.sales.push(sale);db.doc('caja/actual').update({sales:firebase.firestore.FieldValue.arrayUnion(sale)}).catch(fail);
   o.status='paid';persistE();const m=M.method;
   const c=JSON.parse(JSON.stringify(o));closeAll();if(v)printT('cobro',c,m)},
- openCaja:()=>{S.caja={open:true,start:+(M0.start||0),date:new Date().toLocaleString('es-AR'),sales:[],moves:[]};save();render()},
+ printQR:()=>{const cv=$('#qr canvas'),im=$('#qr img'),src=cv?cv.toDataURL():im.src;$('#ticket').innerHTML=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>Escaneá y mirá nuestra carta<br><img src="${src}" style="width:60mm"></div>`;setTimeout(()=>window.print(),80)},
+ openCaja:()=>{S.caja={open:true,start:+(M0.start||0),date:new Date().toLocaleString('es-AR'),sales:[],moves:[]};db.doc('caja/actual').set(S.caja).catch(fail);render()},
  move:v=>{M={t:'move',kind:v,concept:'',amount:''};renderModal()},
- saveMove:()=>{if(!M.concept||!(+M.amount>0)){M.err=1;return renderModal()}S.caja.moves.push({kind:M.kind,concept:M.concept,amount:+M.amount,time:new Date().toTimeString().slice(0,5)});save();M=null;render()},
+ saveMove:()=>{if(!M.concept||!(+M.amount>0)){M.err=1;return renderModal()}const mv={kind:M.kind,concept:M.concept,amount:+M.amount,time:new Date().toTimeString().slice(0,5)};S.caja.moves.push(mv);db.doc('caja/actual').update({moves:firebase.firestore.FieldValue.arrayUnion(mv)}).catch(fail);M=null;render()},
  closeCaja:()=>{M={t:'close'};renderModal()},
  doClose:()=>{const c=S.caja,tot=c.sales.reduce((a,s)=>a+s.total,0);
   const by=m=>c.sales.filter(s=>s.method==m).reduce((a,s)=>a+s.total,0);
   const inn=c.moves.filter(m=>m.kind=='in').reduce((a,m)=>a+m.amount,0),out=c.moves.filter(m=>m.kind=='out').reduce((a,m)=>a+m.amount,0);
   const R=(a,b)=>`<div class="r"><span>${a}</span><span>${fmt(b)}</span></div>`;
   $('#ticket').innerHTML=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>CIERRE DE CAJA<br>${esc(c.date)}</div><hr>${R('Inicial',c.start)}${R('Efectivo',by('Efectivo'))}${R('Transferencia',by('Transferencia'))}${R('Tarjeta / QR',by('Tarjeta'))}${R('Ingresos',inn)}${R('Egresos',-out)}<hr><div class="k">${R('Ventas',tot)}${R('Efectivo en caja',c.start+by('Efectivo')+inn-out)}</div>`;
-  S.hist.unshift({date:c.date,sales:tot});S.caja={open:false,start:0,sales:[],moves:[]};save();M=null;render();setTimeout(()=>window.print(),80)},
+  const h={date:c.date,sales:tot,ts:Date.now()};db.collection('hist').doc(uid()).set(h).catch(fail);S.hist.unshift(h);S.caja=NOCAJA();db.doc('caja/actual').set(S.caja).catch(fail);M=null;render();setTimeout(()=>window.print(),80)},
  cat:v=>{const c=S.cats.find(c=>c.id==v);M={t:'cat',id:c&&c.id,name:c?c.name:''};renderModal()},
  saveCat:()=>{if(!M.name)return;if(M.id)S.cats.find(c=>c.id==M.id).name=M.name;else S.cats.push({id:uid(),name:M.name});save();M=null;render()},
  delCat:()=>{S.cats=S.cats.filter(c=>c.id!=M.id);S.prods=S.prods.filter(p=>p.cat!=M.id);save();M=null;render()},
