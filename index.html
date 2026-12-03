@@ -77,7 +77,7 @@ const auth=firebase.auth(),db=firebase.firestore();
 db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const SITE=location.href.split('#')[0].split('?')[0];
 const NOCAJA=()=>({open:false,start:0,sales:[],moves:[]});
-let S={name:'Mi Rotisería',tables:8,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[]};
+let S={name:'Mi Rotisería',tables:8,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[],movs:[]};
 let loaded=false,unsubs=[];
 const fail=e=>{console.error(e);V.err='No se pudo guardar o leer. Revisá la conexión.';render()};
 const save=()=>db.doc('carta/main').set({name:S.name,tables:S.tables,cats:S.cats,prods:S.prods}).catch(fail);
@@ -89,19 +89,21 @@ auth.onAuthStateChanged(u=>{
   unsubs.push(db.collection('orders').onSnapshot(q=>{S.orders=q.docs.map(d=>d.data());render()},fail));
   unsubs.push(db.doc('caja/actual').onSnapshot(d=>{S.caja=d.exists?d.data():NOCAJA();render()},fail));
   unsubs.push(db.collection('hist').onSnapshot(q=>{S.hist=q.docs.map(d=>d.data()).sort((a,b)=>b.ts-a.ts);render()},fail));
- }else{S.orders=[];S.hist=[];S.caja=NOCAJA()}
+  unsubs.push(db.collection('movs').where('ts','>',Date.now()-120*864e5).onSnapshot(q=>{S.movs=q.docs.map(d=>d.data());render()},fail));
+ }else{S.orders=[];S.hist=[];S.movs=[];S.caja=NOCAJA()}
  if(M&&M.t=='login')M=null;E=null;render()});
 let V={admin:false,tab:'carta'},M=null,E=null,EC=null;
 const total=o=>o.items.reduce((a,i)=>a+i.price*i.qty,0);
 const openOrder=(t,m)=>S.orders.find(o=>o.type==t&&o.status!='paid'&&(t=='pedido'||o.mesa==m));
 
 /* ---------- vistas ---------- */
-function menuHTML(edit){
- let h=edit?`<div class="row"><button class="p" data-a="cat">+ Categoría</button></div>`:'';
- if(!S.cats.length)h+=`<p class="mute">${loaded?'Todavía no hay productos.':'Cargando carta…'}</p>`;
- S.cats.forEach(c=>{
-  h+=`<h2 class="row">${esc(c.name)}${edit?`<button class="sp" data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
-  S.prods.filter(p=>p.cat==c.id).forEach(p=>{h+=`<li><span>${esc(p.name)}</span><span class="dots"></span><span class="pr">${fmt(p.price)}</span>${edit?`<button data-a="prod" data-v="${p.id}">Editar</button>`:''}</li>`});
+function menuHTML(edit,area){
+ area=area||'comida';const cs=S.cats.filter(c=>ar(c)==area);
+ let h=edit?`<div class="row" style="margin-top:10px"><button class="p" data-a="cat">+ Categoría</button><span class="mute">Ordená con ▲ ▼</span></div>`:'';
+ if(!cs.length)h+=`<p class="mute">${loaded?'Todavía no hay productos.':'Cargando carta…'}</p>`;
+ cs.forEach(c=>{
+  h+=`<h2 class="row">${esc(c.name)}${edit?`<span class="sp"></span><button data-a="cmove" data-v="${c.id}:-1">▲</button><button data-a="cmove" data-v="${c.id}:1">▼</button><button data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
+  S.prods.filter(p=>p.cat==c.id).forEach(p=>{h+=`<li><span>${esc(p.name)}${p.desc?`<br><span class="mute">${esc(p.desc)}</span>`:''}</span><span class="dots"></span><span class="pr">${fmt(p.price)}${p.unit?' / '+esc(p.unit):''}</span>${edit?`<button data-a="pmove" data-v="${p.id}:-1">▲</button><button data-a="pmove" data-v="${p.id}:1">▼</button><button data-a="prod" data-v="${p.id}">Editar</button>`:''}</li>`});
   h+='</ul>'});
  return h}
 function pedidosHTML(){
@@ -127,13 +129,37 @@ function cajaHTML(){
  <div class="row" style="margin-top:12px"><button class="p" data-a="move" data-v="in">+ Ingreso</button><button data-a="move" data-v="out">− Egreso</button><span class="mute">Inicial ${fmt(c.start)}</span></div>
  <h2>Movimientos</h2><ul class="menu">${[...c.sales.map(s=>({t:s.time,l:'Cobro · '+s.label+' ('+s.method+')',a:s.total})),...c.moves.map(m=>({t:m.time,l:(m.kind=='in'?'Ingreso · ':'Egreso · ')+m.concept,a:m.kind=='in'?m.amount:-m.amount}))].sort((a,b)=>b.t.localeCompare(a.t)).map(x=>`<li><span class="mute">${x.t}</span><span>${esc(x.l)}</span><span class="dots"></span><span class="pr">${fmt(x.a)}</span></li>`).join('')||'<li class="mute">Sin movimientos todavía.</li>'}</ul>`}
 function histHTML(){return S.hist.length?`<h2>Cierres anteriores</h2><ul class="menu">${S.hist.slice(0,15).map(h=>`<li><span>${esc(h.date)}</span><span class="dots"></span><span class="pr">Ventas ${fmt(h.sales)}</span></li>`).join('')}</ul>`:''}
-function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
-const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['caja','Caja'],['carta','Carta'],['ajustes','Ajustes']];
+function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>Orden de los botones</h2><div class="card" style="max-width:460px">${tabs().map(t=>`<div class="it"><span class="n">${t[1]}</span><button data-a="tmove" data-v="${t[0]}:-1">▲</button><button data-a="tmove" data-v="${t[0]}:1">▼</button></div>`).join('')}<p class="mute">El orden se guarda en este dispositivo.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
+const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['rapida','Venta rápida'],['historial','Historial'],['caja','Caja'],['carta','Carta'],['pan','Panadería'],['ajustes','Ajustes']];
+let ORD=[];try{ORD=JSON.parse(localStorage.getItem('rot_tabs'))||[]}catch(e){}
+const tabs=()=>{const o=ORD.filter(k=>TABS.some(t=>t[0]==k));TABS.forEach(t=>{if(!o.includes(t[0]))o.push(t[0])});return o.map(k=>TABS.find(t=>t[0]==k))};
+const ar=c=>c.area||'comida';
+const dayKey=t=>new Date(t).toLocaleDateString('sv-SE');
+const lab=d=>new Date(d+'T12:00').toLocaleDateString('es-AR',{weekday:'short',day:'numeric',month:'short'});
+function mv(arr,id,d,pred){const ix=arr.map((x,i)=>i).filter(i=>pred(arr[i])),k=ix.findIndex(i=>arr[i].id==id),j=k+d;if(j<0||j>=ix.length)return;[arr[ix[k]],arr[ix[j]]]=[arr[ix[j]],arr[ix[k]]]}
+function publicHTML(){const pan=S.cats.some(c=>ar(c)=='pan');if(!pan)V.parea='comida';return (pan?`<div class="row" style="justify-content:center;margin-bottom:8px"><button class="${V.parea!='pan'?'p':''}" data-a="parea" data-v="comida">Comidas</button><button class="${V.parea=='pan'?'p':''}" data-a="parea" data-v="pan">Panadería</button></div>`:'')+menuHTML(0,V.parea||'comida')}
+function dayInfo(day){const R=S.movs.filter(m=>m.day==day);if(!R.length)return null;const vs=R.filter(m=>m.kind=='venta'),sum=a=>a.reduce((x,m)=>x+m.total,0),prods={};
+ vs.forEach(m=>(m.items||[]).forEach(i=>prods[i.name]=(prods[i.name]||0)+i.qty));
+ return{R,vs,total:sum(vs),n:vs.length,by:x=>sum(vs.filter(m=>m.method==x)),inn:sum(R.filter(m=>m.kind=='in')),out:sum(R.filter(m=>m.kind=='out')),prods,list:[...R].sort(V.sort=='monto'?(a,b)=>b.total-a.total:(a,b)=>b.ts-a.ts)}}
+function historialHTML(){
+ const days=[...new Set(S.movs.map(m=>m.day))].map(d=>({day:d,total:dayInfo(d).total}));
+ days.sort(V.sort=='monto'?(a,b)=>b.total-a.total:(a,b)=>b.day.localeCompare(a.day));
+ let h=`<div class="row"><h2 style="margin:0">Historial</h2><span class="sp mute">Ordenar por</span><button class="${V.sort!='monto'?'p':''}" data-a="sort" data-v="fecha">Fecha</button><button class="${V.sort=='monto'?'p':''}" data-a="sort" data-v="monto">Monto</button></div>`;
+ if(!days.length)return h+'<p class="mute">Todavía no hay movimientos. Se registran al cobrar y al cargar ingresos o egresos (últimos 120 días).</p>';
+ if(!days.some(d=>d.day==V.day))V.day=days.some(d=>d.day==dayKey(Date.now()))?dayKey(Date.now()):days[0].day;
+ const d=dayInfo(V.day),sale=m=>m.kind=='venta';
+ h+=`<div class="chips" style="margin-top:12px">${days.map(x=>`<button class="${x.day==V.day?'p':''}" data-a="day" data-v="${x.day}">${lab(x.day)}<br>${fmt(x.total)}</button>`).join('')}</div>
+ <div class="row" style="margin-top:8px"><h2 style="margin:0">${lab(V.day)}</h2><button class="sp" data-a="printDay">Imprimir listado</button></div>
+ <div class="grid" style="margin-top:10px"><div class="card"><div class="mute">Total ventas (${d.n})</div><div class="stat">${fmt(d.total)}</div></div>${['Efectivo','Transferencia','Tarjeta'].map(x=>`<div class="card"><div class="mute">${x}</div><div class="stat">${fmt(d.by(x))}</div></div>`).join('')}<div class="card"><div class="mute">Ingresos</div><div class="stat">${fmt(d.inn)}</div></div><div class="card"><div class="mute">Egresos</div><div class="stat">${fmt(d.out)}</div></div></div>
+ <h2>Productos vendidos</h2><ul class="menu">${Object.entries(d.prods).sort((a,b)=>b[1]-a[1]).map(([n,q])=>`<li><span>${esc(n)}</span><span class="dots"></span><span class="pr">${q}</span></li>`).join('')||'<li class="mute">Sin ventas.</li>'}</ul>
+ <h2>Movimientos</h2><ul class="menu">${d.list.map(m=>`<li><span class="mute">${m.time}</span><span>${sale(m)?(m.src=='pedido'?'Pedido · ':'')+esc(m.label)+` <span class="mute">(${m.method})</span><br><span class="mute">${(m.items||[]).map(i=>i.qty+'× '+esc(i.name)).join(', ')}</span>`:(m.kind=='in'?'Ingreso · ':'Egreso · ')+esc(m.label)}</span><span class="dots"></span><span class="pr">${fmt(m.kind=='out'?-m.total:m.total)}</span></li>`).join('')}</ul>`;
+ return h}
+const body=t=>t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='historial'?historialHTML():t=='ajustes'?ajustesHTML():t=='pan'?'<h2 style="margin:0">Panadería</h2>'+menuHTML(1,'pan'):V.admin?'<h2 style="margin:0">Carta de comidas</h2>'+menuHTML(1,'comida'):publicHTML();
 function render(){
- $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?TABS.map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('')+'<button data-a="out">Salir</button>':'');
+ $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?tabs().map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('')+'<button data-a="out">Salir</button>':'');
  $('#ft').innerHTML=V.admin?'':'<button data-a="pin">Acceder</button>';
  const t=V.admin?V.tab:'carta';
- $('#app').innerHTML=t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='ajustes'?ajustesHTML():(V.admin?'<h2 style="margin:0">Carta</h2>':'<h2 style="margin:0">Nuestra carta</h2>')+menuHTML(V.admin);
+ $('#app').innerHTML=body(t);
  if(V.err)$('#app').insertAdjacentHTML('afterbegin','<p class="err">'+esc(V.err)+'</p>');
  if(t=='ajustes'&&V.admin)new QRCode($('#qr'),{text:SITE,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
  renderModal()}
@@ -141,12 +167,13 @@ function render(){
 /* ---------- modales ---------- */
 function editorHTML(){
  const cats=S.cats;if(!EC||!cats.find(c=>c.id==EC))EC=cats[0]&&cats[0].id;
- const ttl=E.type=='mesa'?'Mesa '+E.mesa:(E.isNew?'Nuevo pedido':'Pedido');
- return `<div class="box"><div class="row"><h2 style="margin:0">${ttl}</h2><button class="sp" data-a="saveE">Guardar y cerrar</button></div>
+ const ttl=E.type=='mesa'?'Mesa '+E.mesa:E.type=='rapida'?'Venta rápida':(E.isNew?'Nuevo pedido':'Pedido');
+ return `<div class="box"><div class="row"><h2 style="margin:0">${ttl}</h2><button class="sp" data-a="saveE">${E.type=='rapida'?'Cerrar':'Guardar y cerrar'}</button></div>
  ${E.type=='pedido'?`<div class="row" style="align-items:flex-end"><div style="flex:2;min-width:160px"><label>Cliente</label><input data-o="E" data-f="client" value="${esc(E.client)}"></div><div style="flex:1;min-width:120px"><label>Hora de entrega</label><input type="time" data-o="E" data-f="time" value="${E.time}"></div></div>`:''}
  <div class="ed" style="margin-top:12px"><div><div class="chips">${cats.map(c=>`<button class="${c.id==EC?'p':''}" data-a="ecat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div>
  <div class="grid">${S.prods.filter(p=>p.cat==EC).map(p=>`<button class="card big" data-a="add" data-v="${p.id}"><span>${esc(p.name)}</span><span class="pr">${fmt(p.price)}</span></button>`).join('')||'<p class="mute">Esta categoría no tiene productos.</p>'}</div></div>
  <div class="card"><h2 style="margin:0 0 6px">Detalle</h2>${E.items.map(i=>`<div class="it"><span class="n">${esc(i.name)}<br><span class="mute">${fmt(i.price)} c/u</span></span><button data-a="qty" data-v="${i.pid}:-1">−</button><b>${i.qty}</b><button data-a="qty" data-v="${i.pid}:1">+</button><span class="pr" style="min-width:70px;text-align:right">${fmt(i.price*i.qty)}</span></div>`).join('')||'<p class="mute">Tocá un producto para agregarlo.</p>'}
+ <div class="row" style="align-items:flex-end;margin-top:8px"><div style="flex:2;min-width:110px"><label>Producto libre</label><input data-o="M0" data-f="fname" value="${esc(M0.fname||'')}"></div><div style="flex:1;min-width:80px"><label>Precio</label><input type="number" inputmode="decimal" data-o="M0" data-f="fprice" data-n="1" value="${M0.fprice||''}"></div><button class="a" data-a="addFree">+</button></div>
  <label>Notas</label><input data-o="E" data-f="note" value="${esc(E.note)}" placeholder="Sin cebolla, bien cocida…">
  <div class="row" style="margin:12px 0"><span>Total</span><span class="tot sp">${fmt(total(E))}</span></div>
  <div class="row"><button data-a="printE" data-v="cocina">Imprimir comanda</button><button data-a="printE" data-v="cobro">Imprimir cuenta</button>${E.type=='pedido'?`<button data-a="ready">${E.ready?'Marcar en preparación':'Marcar listo'}</button>`:''}</div>
@@ -157,13 +184,13 @@ function renderModal(){
  if(M&&M.t!='pay'||!E){const m=M;let h='';
   if(m.t=='login')h=`<h2 style="margin:0">Ingresar</h2><label>Email</label><input type="email" data-o="M" data-f="email" value="${esc(m.email)}"><label>Contraseña</label><input type="password" data-o="M" data-f="pass" value="${esc(m.pass)}">${m.err?'<div class="err">Email o contraseña incorrectos.</div>':''}<div class="row" style="margin-top:14px"><button class="p" style="flex:1" data-a="login">Entrar</button><button data-a="x">Cancelar</button></div>`;
   if(m.t=='cat')h=`<h2 style="margin:0">${m.id?'Editar':'Nueva'} categoría</h2><label>Nombre</label><input data-o="M" data-f="name" value="${esc(m.name)}">${fbtn('saveCat',m.id,'delCat')}`;
-  if(m.t=='prod')h=`<h2 style="margin:0">${m.id?'Editar':'Nuevo'} producto</h2><label>Nombre</label><input data-o="M" data-f="name" value="${esc(m.name)}"><label>Precio</label><input type="number" inputmode="decimal" data-o="M" data-f="price" data-n="1" value="${m.price}"><label>Categoría</label><div class="chips" style="flex-wrap:wrap">${S.cats.map(c=>`<button class="${c.id==m.cat?'p':''}" data-a="pcat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div>${fbtn('saveProd',m.id,'delProd')}`;
+  if(m.t=='prod'){const a=ar(S.cats.find(c=>c.id==m.cat)||{});h=`<h2 style="margin:0">${m.id?'Editar':'Nuevo'} producto</h2><label>Nombre</label><input data-o="M" data-f="name" value="${esc(m.name)}"><label>Descripción (opcional)</label><input data-o="M" data-f="desc" value="${esc(m.desc)}"><div class="row"><div style="flex:1"><label>Precio</label><input type="number" inputmode="decimal" data-o="M" data-f="price" data-n="1" value="${m.price}"></div><div style="flex:1"><label>Se vende por (kg, docena…)</label><input data-o="M" data-f="unit" value="${esc(m.unit)}"></div></div><label>Categoría</label><div class="chips" style="flex-wrap:wrap">${S.cats.filter(c=>ar(c)==a).map(c=>`<button class="${c.id==m.cat?'p':''}" data-a="pcat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div>${fbtn('saveProd',m.id,'delProd')}`}
   if(m.t=='move')h=`<h2 style="margin:0">${m.kind=='in'?'Ingreso':'Egreso'} de caja</h2><label>Concepto</label><input data-o="M" data-f="concept" value="${esc(m.concept)}"><label>Monto</label><input type="number" inputmode="decimal" data-o="M" data-f="amount" data-n="1" value="${m.amount}">${m.err?'<div class="err">Completá concepto y monto.</div>':''}${fbtn('saveMove')}`;
   if(m.t=='close')h=`<h2 style="margin:0">¿Cerrar la caja?</h2><p>Se imprime el resumen del día y la caja queda en cero.</p><div class="row"><button class="d" data-a="doClose" style="flex:1">Cerrar e imprimir</button><button data-a="x" style="flex:1">Volver</button></div>`;
   el.innerHTML=`<div class="box sm">${h}</div>`;return}
  if(M&&M.t=='pay'){const t=total(E),rec=M.recv===''?0:+M.recv;
   const pm=['Efectivo','Transferencia','Tarjeta'];
-  el.innerHTML=`<div class="box sm"><h2 style="margin:0">Cobrar ${E.type=='mesa'?'Mesa '+E.mesa:esc(E.client||'pedido')}</h2><div class="tot">${fmt(t)}</div><div class="row" style="margin:12px 0">${pm.map(x=>`<button class="${M.method==x?'p':''}" style="flex:1" data-a="pm" data-v="${x}">${x=='Tarjeta'?'Tarjeta / QR':x}</button>`).join('')}</div>
+  el.innerHTML=`<div class="box sm"><h2 style="margin:0">Cobrar ${E.type=='mesa'?'Mesa '+E.mesa:E.type=='rapida'?'venta rápida':esc(E.client||'pedido')}</h2><div class="tot">${fmt(t)}</div><div class="row" style="margin:12px 0">${pm.map(x=>`<button class="${M.method==x?'p':''}" style="flex:1" data-a="pm" data-v="${x}">${x=='Tarjeta'?'Tarjeta / QR':x}</button>`).join('')}</div>
   ${M.method=='Efectivo'?`<label>Recibido</label><input type="number" inputmode="decimal" data-o="M" data-f="recv" data-n="1" data-live="1" value="${M.recv}"><div id="vuelto" class="stat">${rec>=t&&rec?'Vuelto '+fmt(rec-t):''}</div>`:''}
   ${M.err?'<p class="err">Primero abrí la caja del día en la pestaña Caja.</p>':''}
   <div class="row" style="margin-top:12px"><button class="a" style="flex:1;min-height:58px" data-a="confirmPay" data-v="1">Cobrar e imprimir</button><button class="p" style="flex:1;min-height:58px" data-a="confirmPay">Cobrar</button></div><p><button data-a="back" style="width:100%">Volver al pedido</button></p></div>`;return}
@@ -175,7 +202,7 @@ function editorRender(){const el=$('#modal');if(M&&M.t=='pay')return renderModal
 function printT(kind,o,pay){
  const R=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
  let h=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>${kind=='cocina'?'<b class="k">COMANDA</b>':'Ticket de cobro'}<br>${new Date().toLocaleString('es-AR')}</div><hr>`;
- h+=`<b class="k">${o.type=='mesa'?'Mesa '+o.mesa:'Pedido: '+esc(o.client||'-')}</b>`+(o.time?`<br>Entrega: ${o.time}`:'')+'<hr>';
+ h+=`<b class="k">${o.type=='mesa'?'Mesa '+o.mesa:o.type=='rapida'?'Venta rápida':'Pedido: '+esc(o.client||'-')}</b>`+(o.time?`<br>Entrega: ${o.time}`:'')+'<hr>';
  o.items.forEach(i=>{h+=kind=='cocina'?`<div class="k">${i.qty} x ${esc(i.name)}</div>`:R(`${i.qty} x ${esc(i.name)}`,fmt(i.price*i.qty))});
  h+='<hr>';
  if(o.note)h+=`<b>Notas:</b> ${esc(o.note)}<hr>`;
@@ -183,14 +210,26 @@ function printT(kind,o,pay){
  $('#ticket').innerHTML=h;setTimeout(()=>window.print(),80)}
 
 /* ---------- acciones ---------- */
-function persistE(){
+function persistE(){if(E.type=='rapida')return;
  const i=S.orders.findIndex(o=>o.id==E.id);
  if(E.type=='mesa'&&!E.items.length){if(i>-1)S.orders.splice(i,1);db.collection('orders').doc(E.id).delete().catch(fail)}
  else if(E.items.length||E.client){E.isNew=false;if(i>-1)S.orders[i]=E;else S.orders.push(E);db.collection('orders').doc(E.id).set(JSON.parse(JSON.stringify(E))).catch(fail)}}
 function newE(t,m){return{id:uid(),type:t,mesa:m,client:'',time:'',note:'',items:[],status:'open',ready:false,isNew:true}}
 function closeAll(){M=null;E=null;render()}
 const A={
- tab:v=>{V.tab=v;render()},
+ tab:v=>{if(v=='rapida'){E=newE('rapida');return editorRender()}V.tab=v;render()},
+ sort:v=>{V.sort=v;render()},
+ day:v=>{V.day=v;render()},
+ parea:v=>{V.parea=v;render()},
+ addFree:()=>{if(!M0.fname||M0.fprice===undefined||M0.fprice===''||!(+M0.fprice>=0))return;E.items.push({pid:'f'+uid(),name:M0.fname,price:+M0.fprice,qty:1});M0.fname='';M0.fprice='';editorRender()},
+ cmove:v=>{const[id,d]=v.split(':'),c=S.cats.find(c=>c.id==id);mv(S.cats,id,+d,x=>ar(x)==ar(c));save();render()},
+ pmove:v=>{const[id,d]=v.split(':'),p=S.prods.find(p=>p.id==id);mv(S.prods,id,+d,x=>x.cat==p.cat);save();render()},
+ tmove:v=>{const[k,d]=v.split(':'),o=tabs().map(t=>t[0]),i=o.indexOf(k),j=i+ +d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];ORD=o;try{localStorage.setItem('rot_tabs',JSON.stringify(o))}catch(e){}render()},
+ printDay:()=>{const d=dayInfo(V.day);if(!d)return;const R=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
+  let h=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>LISTADO DE CAJA<br>${lab(V.day)} ${V.day}</div><hr>`;
+  [...d.R].sort((a,b)=>a.ts-b.ts).forEach(m=>{h+=R(`${m.time} ${m.kind=='venta'?esc(m.label)+' ('+m.method+')':(m.kind=='in'?'Ingreso ':'Egreso ')+esc(m.label)}`,fmt(m.kind=='out'?-m.total:m.total))});
+  h+='<hr>'+['Efectivo','Transferencia','Tarjeta'].map(x=>R(x,fmt(d.by(x)))).join('')+R('Ingresos',fmt(d.inn))+R('Egresos',fmt(-d.out))+'<hr><b>Productos vendidos</b>'+Object.entries(d.prods).map(([n,q])=>R(esc(n),q)).join('')+`<hr><div class="k">${R('TOTAL VENTAS',fmt(d.total))}</div>`;
+  $('#ticket').innerHTML=h;setTimeout(()=>window.print(),80)},
  pin:()=>{M={t:'login',email:'',pass:''};renderModal()},
  login:()=>{auth.signInWithEmailAndPassword(M.email,M.pass).catch(()=>{M.err=1;renderModal()})},
  out:()=>auth.signOut(),
@@ -210,14 +249,14 @@ const A={
  back:()=>{M=null;editorRender()},
  confirmPay:v=>{
   if(!S.caja.open){M.err=1;return renderModal()}
-  const o=E,label=o.type=='mesa'?'Mesa '+o.mesa:(o.client||'Pedido');
-  const sale={id:o.id,label,total:total(o),method:M.method,time:new Date().toTimeString().slice(0,5)};S.caja.sales.push(sale);db.doc('caja/actual').update({sales:firebase.firestore.FieldValue.arrayUnion(sale)}).catch(fail);
+  const o=E,label=o.type=='mesa'?'Mesa '+o.mesa:o.type=='rapida'?'Venta rápida':(o.client||'Pedido');
+  const sale={id:o.id,label,total:total(o),method:M.method,time:new Date().toTimeString().slice(0,5)};S.caja.sales.push(sale);const mov={id:uid(),ts:Date.now(),day:dayKey(Date.now()),kind:'venta',src:o.type,label,total:sale.total,method:sale.method,time:sale.time,items:o.items.map(i=>({name:i.name,qty:i.qty,price:i.price}))};db.collection('movs').doc(mov.id).set(mov).catch(fail);db.doc('caja/actual').update({sales:firebase.firestore.FieldValue.arrayUnion(sale)}).catch(fail);
   o.status='paid';persistE();const m=M.method;
   const c=JSON.parse(JSON.stringify(o));closeAll();if(v)printT('cobro',c,m)},
  printQR:()=>{const cv=$('#qr canvas'),im=$('#qr img'),src=cv?cv.toDataURL():im.src;$('#ticket').innerHTML=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>Escaneá y mirá nuestra carta<br><img src="${src}" style="width:60mm"></div>`;setTimeout(()=>window.print(),80)},
  openCaja:()=>{S.caja={open:true,start:+(M0.start||0),date:new Date().toLocaleString('es-AR'),sales:[],moves:[]};db.doc('caja/actual').set(S.caja).catch(fail);render()},
  move:v=>{M={t:'move',kind:v,concept:'',amount:''};renderModal()},
- saveMove:()=>{if(!M.concept||!(+M.amount>0)){M.err=1;return renderModal()}const mv={kind:M.kind,concept:M.concept,amount:+M.amount,time:new Date().toTimeString().slice(0,5)};S.caja.moves.push(mv);db.doc('caja/actual').update({moves:firebase.firestore.FieldValue.arrayUnion(mv)}).catch(fail);M=null;render()},
+ saveMove:()=>{if(!M.concept||!(+M.amount>0)){M.err=1;return renderModal()}const mv={kind:M.kind,concept:M.concept,amount:+M.amount,time:new Date().toTimeString().slice(0,5)};S.caja.moves.push(mv);const mm={id:uid(),ts:Date.now(),day:dayKey(Date.now()),kind:M.kind,label:M.concept,total:+M.amount,time:mv.time};db.collection('movs').doc(mm.id).set(mm).catch(fail);db.doc('caja/actual').update({moves:firebase.firestore.FieldValue.arrayUnion(mv)}).catch(fail);M=null;render()},
  closeCaja:()=>{M={t:'close'};renderModal()},
  doClose:()=>{const c=S.caja,tot=c.sales.reduce((a,s)=>a+s.total,0);
   const by=m=>c.sales.filter(s=>s.method==m).reduce((a,s)=>a+s.total,0);
@@ -225,12 +264,12 @@ const A={
   const R=(a,b)=>`<div class="r"><span>${a}</span><span>${fmt(b)}</span></div>`;
   $('#ticket').innerHTML=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>CIERRE DE CAJA<br>${esc(c.date)}</div><hr>${R('Inicial',c.start)}${R('Efectivo',by('Efectivo'))}${R('Transferencia',by('Transferencia'))}${R('Tarjeta / QR',by('Tarjeta'))}${R('Ingresos',inn)}${R('Egresos',-out)}<hr><div class="k">${R('Ventas',tot)}${R('Efectivo en caja',c.start+by('Efectivo')+inn-out)}</div>`;
   const h={date:c.date,sales:tot,ts:Date.now()};db.collection('hist').doc(uid()).set(h).catch(fail);S.hist.unshift(h);S.caja=NOCAJA();db.doc('caja/actual').set(S.caja).catch(fail);M=null;render();setTimeout(()=>window.print(),80)},
- cat:v=>{const c=S.cats.find(c=>c.id==v);M={t:'cat',id:c&&c.id,name:c?c.name:''};renderModal()},
- saveCat:()=>{if(!M.name)return;if(M.id)S.cats.find(c=>c.id==M.id).name=M.name;else S.cats.push({id:uid(),name:M.name});save();M=null;render()},
+ cat:v=>{const c=S.cats.find(c=>c.id==v);M={t:'cat',id:c&&c.id,name:c?c.name:'',area:c?ar(c):(V.tab=='pan'?'pan':'comida')};renderModal()},
+ saveCat:()=>{if(!M.name)return;if(M.id)S.cats.find(c=>c.id==M.id).name=M.name;else S.cats.push({id:uid(),name:M.name,area:M.area});save();M=null;render()},
  delCat:()=>{S.cats=S.cats.filter(c=>c.id!=M.id);S.prods=S.prods.filter(p=>p.cat!=M.id);save();M=null;render()},
- prod:v=>{if(v.startsWith('new:'))M={t:'prod',cat:v.slice(4),name:'',price:''};else{const p=S.prods.find(p=>p.id==v);M={t:'prod',id:p.id,cat:p.cat,name:p.name,price:p.price}}renderModal()},
+ prod:v=>{if(v.startsWith('new:'))M={t:'prod',cat:v.slice(4),name:'',price:'',desc:'',unit:''};else{const p=S.prods.find(p=>p.id==v);M={t:'prod',id:p.id,cat:p.cat,name:p.name,price:p.price,desc:p.desc||'',unit:p.unit||''}}renderModal()},
  pcat:v=>{M.cat=v;renderModal()},
- saveProd:()=>{if(!M.name||!(+M.price>=0)||M.price==='')return;if(M.id){Object.assign(S.prods.find(p=>p.id==M.id),{name:M.name,price:+M.price,cat:M.cat})}else S.prods.push({id:uid(),cat:M.cat,name:M.name,price:+M.price});save();M=null;render()},
+ saveProd:()=>{if(!M.name||!(+M.price>=0)||M.price==='')return;if(M.id){Object.assign(S.prods.find(p=>p.id==M.id),{name:M.name,price:+M.price,cat:M.cat,desc:M.desc||'',unit:M.unit||''})}else S.prods.push({id:uid(),cat:M.cat,name:M.name,price:+M.price,desc:M.desc||'',unit:M.unit||''});save();M=null;render()},
  delProd:()=>{S.prods=S.prods.filter(p=>p.id!=M.id);save();M=null;render()}
 };
 const M0={};
