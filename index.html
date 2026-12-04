@@ -105,7 +105,7 @@ function menuHTML(edit,area){
  let h=edit?`<div class="row" style="margin-top:10px"><button class="p" data-a="cat">+ Categoría</button><span class="mute">Ordená con ▲ ▼</span></div>`:'';
  if(!cs.length)h+=`<p class="mute">${loaded?'Todavía no hay productos.':'Cargando carta…'}</p>`;
  cs.forEach(c=>{
-  h+=`<h2 class="row">${esc(c.name)}${edit?`<span class="sp"></span><button data-a="cmove" data-v="${c.id}:-1">▲</button><button data-a="cmove" data-v="${c.id}:1">▼</button><button data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
+  h+=`<h2 class="row">${esc(c.name)}${edit?`<span class="sp"></span><button class="${c.web!==false?'p':''}" data-a="cweb" data-v="${c.id}">🌐 Pedidos web: ${c.web!==false?'SÍ':'NO'}</button><button data-a="cmove" data-v="${c.id}:-1">▲</button><button data-a="cmove" data-v="${c.id}:1">▼</button><button data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
   S.prods.filter(p=>p.cat==c.id).forEach(p=>{h+=`<li><span>${esc(p.name)}${p.desc?`<br><span class="mute">${esc(p.desc)}</span>`:''}</span><span class="dots"></span><span class="pr">${fmt(p.price)}${p.mode=='kg'?' / kg':p.unit?' / '+esc(p.unit):''}</span>${edit?`<button data-a="pmove" data-v="${p.id}:-1">▲</button><button data-a="pmove" data-v="${p.id}:1">▼</button><button data-a="prod" data-v="${p.id}">Editar</button>`:''}</li>`});
   h+='</ul>'});
  return h}
@@ -141,7 +141,7 @@ const ar=c=>c.area||'comida';
 const dayKey=t=>new Date(t).toLocaleDateString('sv-SE');
 const lab=d=>new Date(d+'T12:00').toLocaleDateString('es-AR',{weekday:'short',day:'numeric',month:'short'});
 function mv(arr,id,d,pred){const ix=arr.map((x,i)=>i).filter(i=>pred(arr[i])),k=ix.findIndex(i=>arr[i].id==id),j=k+d;if(j<0||j>=ix.length)return;[arr[ix[k]],arr[ix[j]]]=[arr[ix[j]],arr[ix[k]]]}
-function publicHTML(){const pan=PAN&&S.cats.some(c=>ar(c)=='pan');if(!pan)V.parea='comida';return `<div class="row" style="justify-content:center;margin-bottom:12px"><button class="a" style="min-height:56px;font-size:18px" data-a="wopen">🛒 Realizar pedido</button></div>`+(pan?`<div class="row" style="justify-content:center;margin-bottom:8px"><button class="${V.parea!='pan'?'p':''}" data-a="parea" data-v="comida">Comidas</button><button class="${V.parea=='pan'?'p':''}" data-a="parea" data-v="pan">Panadería</button></div>`:'')+menuHTML(0,V.parea||'comida')}
+function publicHTML(){const pan=PAN&&S.cats.some(c=>ar(c)=='pan');if(!pan)V.parea='comida';return (webCats().length?`<div class="row" style="justify-content:center;margin-bottom:12px"><button class="a" style="min-height:56px;font-size:18px" data-a="wopen">🛒 Realizar pedido</button></div>`:'')+(pan?`<div class="row" style="justify-content:center;margin-bottom:8px"><button class="${V.parea!='pan'?'p':''}" data-a="parea" data-v="comida">Comidas</button><button class="${V.parea=='pan'?'p':''}" data-a="parea" data-v="pan">Panadería</button></div>`:'')+menuHTML(0,V.parea||'comida')}
 function dayInfo(day){const R=S.movs.filter(m=>m.day==day);if(!R.length)return null;const vs=R.filter(m=>m.kind=='venta'),sum=a=>a.reduce((x,m)=>x+m.total,0),prods={};
  vs.forEach(m=>(m.items||[]).forEach(i=>{const k=i.name+(i.u=='kg'?' (kg)':'');prods[k]=Math.round(((prods[k]||0)+i.qty)*1000)/1000}));
  return{R,vs,total:sum(vs),n:vs.length,by:x=>sum(vs.filter(m=>m.method==x)),inn:sum(R.filter(m=>m.kind=='in')),out:sum(R.filter(m=>m.kind=='out')),prods,list:[...R].sort(V.sort=='monto'?(a,b)=>b.total-a.total:(a,b)=>b.ts-a.ts)}}
@@ -167,12 +167,14 @@ function addItem(L,v,half){const p=S.prods.find(p=>p.id==v),pid=half?v+':h':v,i=
 const stepQ=(L,p,d)=>{const i=L.find(i=>i.pid==p);i.qty=Math.round((i.qty+d*(i.u=='kg'?0.5:1))*1000)/1000;return i.qty<=0?L.filter(x=>x!=i):L};
 const rowQty=(i,c)=>`<button data-a="${c}qty" data-v="${i.pid}:-1">−</button><input class="gr" type="text" inputmode="decimal" data-qty="${i.pid}" data-ctx="${c}" value="${String(i.qty).replace('.',',')}">${i.u=='kg'?'<span>kg</span>':''}<button data-a="${c}qty" data-v="${i.pid}:1">+</button>`;
 const tile=(p,c)=>{const h=c?W&&W.half:HALF;return `<button class="card big${h?' a':''}" data-a="${c}add" data-v="${p.id}"><span>${esc(p.name)}${c&&p.desc?`<br><span class="mute">${esc(p.desc)}</span>`:''}</span><span class="pr">${h?'½ '+fmt(halfP(p)):fmt(p.price)+(p.mode=='kg'?' / kg':'')}</span></button>`};
+const webCats=()=>S.cats.filter(c=>ar(c)=='comida'&&c.web!==false&&S.prods.some(p=>p.cat==c.id));
 const NW=()=>S.web.filter(o=>o.status=='nuevo').length;
 const waNum=p=>{let d=String(p||'').replace(/\D/g,'').replace(/^0+/,'');if(d.startsWith('549'))return d;if(d.startsWith('54'))return '549'+d.slice(2);const m=d.match(/^(\d{2,4})15(\d{6,8})$/);if(m&&(m[1]+m[2]).length==10)d=m[1]+m[2];return '549'+d};
 const webRender=()=>{const el=$('#modal');el.className='on';el.innerHTML=webHTML()};
 function webHTML(){
  if(W.sent)return `<div class="box sm"><h2 style="margin:0">¡Pedido enviado!</h2><p>Recibimos tu pedido. Te vamos a escribir por WhatsApp al ${esc(W.phone)} para confirmarlo.</p><button class="p" style="width:100%" data-a="wclose">Listo</button></div>`;
- const cats=S.cats.filter(c=>ar(c)=='comida'&&S.prods.some(p=>p.cat==c.id));
+ const cats=webCats();
+ if(!cats.length)return `<div class="box sm"><h2 style="margin:0">Pedidos web</h2><p>Por el momento no hay productos disponibles para pedir online.</p><button class="p" style="width:100%" data-a="wclose">Cerrar</button></div>`;
  if(!cats.find(c=>c.id==W.cat))W.cat=cats[0]&&cats[0].id;
  const sub=W.items.reduce((a,i)=>a+Math.round(i.price*i.qty),0),fee=W.delivery?S.fee:0;
  return `<div class="box"><div class="row"><h2 style="margin:0">Realizar pedido</h2><button class="sp" data-a="wclose">Cerrar</button></div>
@@ -273,6 +275,7 @@ const A={
  day:v=>{V.day=v;render()},
  parea:v=>{V.parea=v;render()},
  addFree:()=>{if(!M0.fname||M0.fprice===undefined||M0.fprice===''||!(+M0.fprice>=0))return;E.items.push({pid:'f'+uid(),name:M0.fname,price:+M0.fprice,qty:1});M0.fname='';M0.fprice='';editorRender()},
+ cweb:v=>{const c=S.cats.find(c=>c.id==v);c.web=c.web===false;save();render()},
  cmove:v=>{const[id,d]=v.split(':'),c=S.cats.find(c=>c.id==id);mv(S.cats,id,+d,x=>ar(x)==ar(c));save();render()},
  pmove:v=>{const[id,d]=v.split(':'),p=S.prods.find(p=>p.id==id);mv(S.prods,id,+d,x=>x.cat==p.cat);save();render()},
  tmove:v=>{const[k,d]=v.split(':'),o=tabs().map(t=>t[0]),i=o.indexOf(k),j=i+ +d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];ORD=o;try{localStorage.setItem('rot_tabs',JSON.stringify(o))}catch(e){}render()},
