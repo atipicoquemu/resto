@@ -101,11 +101,11 @@ const openOrder=(t,m)=>S.orders.find(o=>o.type==t&&o.status!='paid'&&(t=='pedido
 
 /* ---------- vistas ---------- */
 function menuHTML(edit,area){
- area=area||'comida';const cs=S.cats.filter(c=>ar(c)==area);
- let h=edit?`<div class="row" style="margin-top:10px"><button class="p" data-a="cat">+ Categoría</button><span class="mute">Ordená con ▲ ▼</span></div>`:'';
+ area=area||'comida';const cs=S.cats.filter(c=>ar(c)==area&&(edit||c.web!==false));
+ let h=edit?`<div class="row" style="margin-top:10px"><button class="p" data-a="cat">+ Categoría</button><span class="mute">Ordená con ▲ ▼ · 🌐 define qué ve el público (carta y pedidos web)</span></div>`:'';
  if(!cs.length)h+=`<p class="mute">${loaded?'Todavía no hay productos.':'Cargando carta…'}</p>`;
  cs.forEach(c=>{
-  h+=`<h2 class="row">${esc(c.name)}${edit?`<span class="sp"></span><button class="${c.web!==false?'p':''}" data-a="cweb" data-v="${c.id}">🌐 Pedidos web: ${c.web!==false?'SÍ':'NO'}</button><button data-a="cmove" data-v="${c.id}:-1">▲</button><button data-a="cmove" data-v="${c.id}:1">▼</button><button data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
+  h+=`<h2 class="row"${c.web===false?' style="opacity:.6"':''}>${esc(c.name)}${edit?`<span class="sp"></span><button class="${c.web!==false?'p':''}" data-a="cweb" data-v="${c.id}">🌐 Mostrar al público: ${c.web!==false?'SÍ':'NO'}</button><button data-a="cmove" data-v="${c.id}:-1">▲</button><button data-a="cmove" data-v="${c.id}:1">▼</button><button data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
   S.prods.filter(p=>p.cat==c.id).forEach(p=>{h+=`<li><span>${esc(p.name)}${p.desc?`<br><span class="mute">${esc(p.desc)}</span>`:''}</span><span class="dots"></span><span class="pr">${fmt(p.price)}${p.mode=='kg'?' / kg':p.unit?' / '+esc(p.unit):''}</span>${edit?`<button data-a="pmove" data-v="${p.id}:-1">▲</button><button data-a="pmove" data-v="${p.id}:1">▼</button><button data-a="prod" data-v="${p.id}">Editar</button>`:''}</li>`});
   h+='</ul>'});
  return h}
@@ -161,6 +161,7 @@ function historialHTML(){
 let HALF=false;
 const nq=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:NaN};
 const fq=i=>i.u=='kg'?(+i.qty.toFixed(3)).toString().replace('.',',')+' kg':i.qty;
+const oddH=L=>L.reduce((a,i)=>a+(String(i.pid).endsWith(':h')?i.qty:0),0)%2!=0;
 const halfP=p=>Math.round(p.price/2);
 function addItem(L,v,half){const p=S.prods.find(p=>p.id==v),pid=half?v+':h':v,i=L.find(i=>i.pid==pid);
  if(i)i.qty=Math.round((i.qty+1)*1000)/1000;else L.push(half?{pid,name:'Media '+p.name,price:halfP(p),qty:1}:{pid,name:p.name,price:p.price,qty:1,...(p.mode=='kg'?{u:'kg'}:{})})}
@@ -186,7 +187,7 @@ function webHTML(){
  <label>Aclaraciones (opcional)</label><input data-o="W" data-f="note" value="${esc(W.note)}">
  ${W.delivery?`<div class="row" style="margin-top:10px"><span>Envío</span><span class="pr sp">${fmt(fee)}</span></div>`:''}
  <div class="row" style="margin:10px 0"><span>Total</span><span class="tot sp">${fmt(sub+fee)}</span></div>
- ${W.err?`<p class="err">${esc(W.err)}</p>`:''}<button class="a" style="width:100%;min-height:58px;font-size:18px" data-a="wsend">Enviar pedido</button>
+ ${oddH(W.items)?'<p class="err">⚠ Falta otra mitad: las mitades tienen que ser de a 2 para completar una pizza entera.</p>':''}${W.err?`<p class="err">${esc(W.err)}</p>`:''}<button class="a" style="width:100%;min-height:58px;font-size:18px" ${oddH(W.items)?'disabled':''} data-a="wsend">Enviar pedido</button>
  <p class="mute">Te escribimos por WhatsApp para confirmar tu pedido.</p></div></div></div>`}
 const body=t=>t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='historial'?historialHTML():t=='ajustes'?ajustesHTML():t=='pan'?'<h2 style="margin:0">Panadería</h2>'+menuHTML(1,'pan'):V.admin?'<h2 style="margin:0">Carta de comidas</h2>'+menuHTML(1,'comida'):publicHTML();
 function render(){
@@ -209,9 +210,9 @@ function editorHTML(){
  <div class="card"><h2 style="margin:0 0 6px">Detalle</h2>${E.items.map(i=>`<div class="it"><span class="n">${esc(i.name)}<br><span class="mute">${fmt(i.price)} c/u</span></span>${rowQty(i,'')}<span class="pr" style="min-width:70px;text-align:right">${fmt(i.price*i.qty)}</span></div>`).join('')||'<p class="mute">Tocá un producto para agregarlo.</p>'}
  <div class="row" style="align-items:flex-end;margin-top:8px"><div style="flex:2;min-width:110px"><label>Producto libre</label><input data-o="M0" data-f="fname" value="${esc(M0.fname||'')}"></div><div style="flex:1;min-width:80px"><label>Precio</label><input type="number" inputmode="decimal" data-o="M0" data-f="fprice" data-n="1" value="${M0.fprice||''}"></div><button class="a" data-a="addFree">+</button></div>
  <label>Notas</label><input data-o="E" data-f="note" value="${esc(E.note)}" placeholder="Sin cebolla, bien cocida…">
- ${E.delivery?`<div class="it"><span class="n">Envío a domicilio</span><span class="pr">${fmt(E.fee??S.fee)}</span></div>`:''}<div class="row" style="margin:12px 0"><span>Total</span><span class="tot sp">${fmt(total(E))}</span></div>
- <div class="row"><button data-a="printE" data-v="cocina">Imprimir comanda</button><button data-a="printE" data-v="cobro">Imprimir cuenta</button>${E.type=='pedido'?`<button data-a="ready">${E.ready?'Marcar en preparación':'Marcar listo'}</button>`:''}</div>
- ${E.type=='pedido'&&E.phone?`<div class="row" style="margin-top:8px"><button class="p" style="flex:1" data-a="wa">💬 ${E.web&&E.status=='nuevo'?'Confirmar por WhatsApp':'Escribir por WhatsApp'}</button></div>`:''}<div class="row" style="margin-top:8px"><button class="a" style="flex:1;min-height:58px;font-size:18px" data-a="pay" ${E.items.length?'':'disabled'}>Cobrar</button>${E.isNew?'':'<button class="d" data-a="delE">Eliminar</button>'}</div></div></div></div>`}
+ ${oddH(E.items)?'<p class="err">⚠ Falta otra mitad: las mitades tienen que ser de a 2 para completar una pizza entera.</p>':''}${E.delivery?`<div class="it"><span class="n">Envío a domicilio</span><span class="pr">${fmt(E.fee??S.fee)}</span></div>`:''}<div class="row" style="margin:12px 0"><span>Total</span><span class="tot sp">${fmt(total(E))}</span></div>
+ <div class="row"><button data-a="printE" data-v="cocina" ${oddH(E.items)?'disabled':''}>Imprimir comanda</button><button data-a="printE" data-v="cobro" ${oddH(E.items)?'disabled':''}>Imprimir cuenta</button>${E.type=='pedido'?`<button data-a="ready">${E.ready?'Marcar en preparación':'Marcar listo'}</button>`:''}</div>
+ ${E.type=='pedido'&&E.phone?`<div class="row" style="margin-top:8px"><button class="p" style="flex:1" data-a="wa">💬 ${E.web&&E.status=='nuevo'?'Confirmar por WhatsApp':'Escribir por WhatsApp'}</button></div>`:''}<div class="row" style="margin-top:8px"><button class="a" style="flex:1;min-height:58px;font-size:18px" data-a="pay" ${E.items.length&&!oddH(E.items)?'':'disabled'}>Cobrar</button>${E.isNew?'':'<button class="d" data-a="delE">Eliminar</button>'}</div></div></div></div>`}
 function renderModal(){
  const el=$('#modal');if(!M&&!E){el.className='';el.innerHTML='';return}
  el.className='on';
@@ -261,7 +262,7 @@ const A={
  pmode:v=>{M.mode=v;renderModal()},
  wdel:v=>{W.delivery=v=='1';webRender()},
  wsend:()=>{if(W.busy)return;const c=W.client.trim(),ph=W.phone.replace(/\D/g,'');
-  W.err=!W.items.length?'Agregá al menos un producto.':c.length<3?'Ingresá tu nombre y apellido.':ph.length<8?'Ingresá un celular válido.':W.delivery&&W.address.trim().length<5?'Ingresá la dirección de entrega.':'';
+  W.err=!W.items.length?'Agregá al menos un producto.':oddH(W.items)?'Las mitades tienen que ser de a 2.':c.length<3?'Ingresá tu nombre y apellido.':ph.length<8?'Ingresá un celular válido.':W.delivery&&W.address.trim().length<5?'Ingresá la dirección de entrega.':'';
   if(W.err)return webRender();
   W.busy=true;const id=uid();
   db.collection('pedidos_web').doc(id).set({id,web:true,type:'pedido',client:c,phone:W.phone.trim(),address:W.delivery?W.address.trim():'',delivery:W.delivery,fee:S.fee,items:W.items.map(i=>({pid:i.pid,name:i.name,price:i.price,qty:i.qty,u:i.u||''})),note:(W.note||'').trim(),time:'',status:'nuevo',ready:false,isNew:false,ts:Date.now()})
@@ -298,8 +299,8 @@ const A={
  ready:()=>{E.ready=!E.ready;editorRender()},
  saveE:()=>{persistE();closeAll()},
  delE:()=>{db.collection(E.web?'pedidos_web':'orders').doc(E.id).delete().catch(fail);S.orders=S.orders.filter(o=>o.id!=E.id);S.web=S.web.filter(o=>o.id!=E.id);closeAll()},
- printE:v=>{persistE();printT(v,E)},
- pay:()=>{persistE();M={t:'pay',method:'Efectivo',recv:''};renderModal()},
+ printE:v=>{if(oddH(E.items))return;persistE();printT(v,E)},
+ pay:()=>{if(oddH(E.items))return;persistE();M={t:'pay',method:'Efectivo',recv:''};renderModal()},
  pm:v=>{M.method=v;renderModal()},
  back:()=>{M=null;editorRender()},
  confirmPay:v=>{
