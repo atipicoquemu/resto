@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Atipico Man!</title>
+<title>Rotisería · Pedidos, mesas y caja</title>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f2f3ee;--card:#fff;--ink:#1b2a29;--mute:#66726f;--line:#d9ddd5;--pri:#0f4c4a;--onpri:#fff;--acc:#f0b429;--onacc:#2b1d00;--bad:#b3261e;--ok:#2e7d32;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -234,12 +234,13 @@ function fbtn(save,id,del){return `<div class="row" style="margin-top:14px"><but
 function editorRender(){const el=$('#modal');if(M&&M.t=='pay')return renderModal();el.className='on';el.innerHTML=editorHTML()}
 
 /* ---------- impresión ---------- */
+const dsc=i=>{const p=S.prods.find(p=>p.id==String(i.pid).replace(':h',''));return p&&p.desc||''};
 function printT(kind,o,pay){
  const R=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
  let h=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>${kind=='cocina'?'<b class="k">COMANDA</b>':'Ticket de cobro'}<br>${new Date().toLocaleString('es-AR')}</div><hr>`;
- h+=`<b class="k">${o.type=='mesa'?'Mesa '+o.mesa:o.type=='rapida'?'Venta rápida':'Pedido: '+esc(o.client||'-')}</b>`+(o.time?`<br>Entrega: ${o.time}`:'')+'<hr>';
- o.items.forEach(i=>{h+=kind=='cocina'?`<div class="k">${fq(i)} x ${esc(i.name)}</div>`:R(`${fq(i)} x ${esc(i.name)}`,fmt(i.price*i.qty))});
- if(o.delivery)h+=kind=='cocina'?`<div class="k">DOMICILIO: ${esc(o.address||'')}</div><div>Tel: ${esc(o.phone||'')}</div>`:R('Envío a domicilio',fmt(o.fee??S.fee));
+ h+=`<b class="k">${o.type=='mesa'?'Mesa '+o.mesa:o.type=='rapida'?'Venta rápida':'Pedido: '+esc(o.client||'-')}</b>`+(o.time?`<br>Entrega: ${o.time}`:'')+(kind=='cobro'&&o.type=='pedido'?(o.phone?`<br>Tel: ${esc(o.phone)}`:'')+(o.delivery?`<br>DOMICILIO: ${esc(o.address||'-')}`:'<br>Retira en el local'):'')+'<hr>';
+ o.items.forEach(i=>{h+=kind=='cocina'?`<div class="k">${fq(i)} x ${esc(i.name)}</div>${dsc(i)?`<div style="margin:0 0 6px 8px">${esc(dsc(i))}</div>`:''}`:R(`${fq(i)} x ${esc(i.name)}`,fmt(i.price*i.qty))});
+ if(o.delivery&&kind=='cobro')h+=R('Envío a domicilio',fmt(o.fee??S.fee));
  h+='<hr>';
  if(o.note)h+=`<b>Notas:</b> ${esc(o.note)}<hr>`;
  if(kind=='cobro'){h+=`<div class="r k"><span>TOTAL</span><span>${fmt(total(o))}</span></div>`;if(pay)h+=`<div>Pagó: ${pay}</div>`;h+='<div style="text-align:center;margin-top:8px">¡Gracias por su compra!</div>'}
