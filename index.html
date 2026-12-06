@@ -52,6 +52,9 @@ h2{font-size:22px;margin:22px 0 8px}
 .pad button{min-height:62px;font-size:24px}
 .err{color:var(--bad);font-weight:600}
 #ticket{display:none}
+#a4{display:none}
+@media print{body.a4>*:not(#a4){display:none!important}body.a4 #a4{display:block!important}body.a4 #a4 img{height:270mm;width:auto;display:block;margin:0 auto}}
+@media(max-width:480px){.it{gap:5px}.it button{min-width:40px!important}.it input.gr{width:52px!important}.it .pr{min-width:62px!important}}
 .th{width:72px;height:72px;object-fit:cover;border-radius:12px;cursor:pointer;flex:none}
 .it input.gr{width:76px;padding:0 6px;text-align:center}
 .web{border-color:#2f6fed;background:color-mix(in srgb,#2f6fed 14%,var(--card))}.web.nuevo{border-width:4px}
@@ -63,6 +66,7 @@ h2{font-size:22px;margin:22px 0 8px}
 <footer id="ft"></footer>
 <div id="modal"></div>
 <div id="ticket"></div>
+<div id="a4"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -104,7 +108,7 @@ const openOrder=(t,m)=>S.orders.find(o=>o.type==t&&o.status!='paid'&&(t=='pedido
 /* ---------- vistas ---------- */
 function menuHTML(edit,area){
  area=area||'comida';const cs=S.cats.filter(c=>ar(c)==area&&(edit||c.web!==false));
- let h=edit?`<div class="row" style="margin-top:10px"><button class="p" data-a="cat">+ Categoría</button><span class="mute">Ordená con ▲ ▼ · 🌐 define qué ve el público (carta y pedidos web)</span></div>`:'';
+ let h=edit?`<div class="row" style="margin-top:10px"><button class="p" data-a="cat">+ Categoría</button><button class="a" data-a="a4">🖨 Carta A4 (imagen)</button><span class="mute">Ordená con ▲ ▼ · 🌐 define qué ve el público (carta y pedidos web)</span></div>`:'';
  if(!cs.length)h+=`<p class="mute">${loaded?'Todavía no hay productos.':'Cargando carta…'}</p>`;
  cs.forEach(c=>{
   h+=`<h2 class="row"${c.web===false?' style="opacity:.6"':''}>${esc(c.name)}${edit?`<span class="sp"></span><button class="${c.web!==false?'p':''}" data-a="cweb" data-v="${c.id}">🌐 Mostrar al público: ${c.web!==false?'SÍ':'NO'}</button><button data-a="cmove" data-v="${c.id}:-1">▲</button><button data-a="cmove" data-v="${c.id}:1">▼</button><button data-a="cat" data-v="${c.id}">Editar</button><button class="a" data-a="prod" data-v="new:${c.id}">+ Producto</button>`:''}</h2><ul class="menu">`;
@@ -174,6 +178,31 @@ const webCats=()=>S.cats.filter(c=>ar(c)=='comida'&&c.web!==false&&S.prods.some(
 const fotoOf=p=>{const c=S.cats.find(c=>c.id==p.cat);return c&&c.fotos&&S.fotos[p.id]};
 function shrink(file,cb){const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,800/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);let q=.78,d=c.toDataURL('image/jpeg',q);while(d.length>600000&&q>.4){q-=.1;d=c.toDataURL('image/jpeg',q)}cb(d)};im.onerror=()=>cb(null);im.src=r.result};r.onerror=()=>cb(null);r.readAsDataURL(file)}
 const banner=()=>S.abierto?`<div class="card" style="text-align:center;border-color:var(--ok);margin-bottom:12px"><b>🟢 Estamos trabajando</b> · ya podés hacer tu pedido</div>`:`<div class="card" style="text-align:center;border-color:var(--bad);margin-bottom:12px"><b>🔴 No estamos trabajando en este momento</b><br><span class="mute">Podés ver la carta. Los pedidos web se habilitan cuando estemos cocinando.</span></div>`;
+let A4URL='',A4FILE=null;
+function cartaA4(){
+ const W=1654,H=2339,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+ const FT="system-ui,'Segoe UI',Arial,sans-serif",TEAL='#0f4c4a',YEL='#f0b429',MG=90;
+ g.fillStyle='#fffdf8';g.fillRect(0,0,W,H);g.fillStyle=TEAL;g.fillRect(0,0,W,270);g.fillStyle=YEL;g.fillRect(0,270,W,12);
+ g.textAlign='center';g.fillStyle='#fff';let ns=118;const nm=S.name.toUpperCase();g.font=`800 ${ns}px ${FT}`;while(g.measureText(nm).width>W-200&&ns>50){ns-=4;g.font=`800 ${ns}px ${FT}`}
+ g.fillText(nm,W/2,150);g.fillStyle=YEL;g.font=`600 46px ${FT}`;g.fillText('N U E S T R A   C A R T A',W/2,228);
+ const site=location.protocol.startsWith('http')?location.href.split('#')[0].split('?')[0].replace(/index\.html$/,'').replace(/^https?:\/\//,'').replace(/\/$/,''):'';
+ const top=335,bottom=H-(site?170:70);
+ const cats=S.cats.filter(c=>ar(c)=='comida'&&c.web!==false).map(c=>({c,ps:S.prods.filter(p=>p.cat==c.id)})).filter(x=>x.ps.length);
+ const wrap=(t,w,font)=>{g.font=font;const o=[];let l='';for(const wd of t.split(' ')){const tt=l?l+' '+wd:wd;if(g.measureText(tt).width>w&&l){o.push(l);l=wd}else l=tt}if(l)o.push(l);return o.slice(0,3)};
+ const build=(cols,sc)=>{const gap=80,cw=(W-2*MG-gap*(cols-1))/cols,fn=50*sc,fd=33*sc,fc=62*sc,rows=[];
+  cats.forEach(x=>{rows.push({t:'c',n:x.c.name,h:fc*2});x.ps.forEach(p=>{const price=fmt(p.price)+(p.mode=='kg'?' /kg':'');g.font=`800 ${fn}px ${FT}`;const pw=g.measureText(price).width,ls=p.desc?wrap(p.desc,cw*.85,`400 ${fd}px ${FT}`):[];rows.push({t:'p',n:p.name,price,pw,ls,h:fn*1.5+ls.length*fd*1.3+24*sc})})});
+  const pos=[];let col=0,y=top;
+  for(let i=0;i<rows.length;i++){const r=rows[i],need=r.t=='c'?r.h+(rows[i+1]?rows[i+1].h:0):r.h;if(y+need>bottom&&y>top){col++;y=top}if(col>=cols)return{ok:false,cw,gap,fn,fd,fc,pos};pos.push({r,col,y});y+=r.h}
+  return{ok:true,cw,gap,fn,fd,fc,pos}};
+ let L=null;for(const [c,s] of [[1,1.6],[1,1.4],[1,1.25],[1,1.1],[1,1],[1,.9],[1,.8],[2,1.3],[2,1.15],[2,1],[2,.9],[2,.8],[2,.7],[2,.6],[3,.7],[3,.6],[3,.5],[3,.42]]){L=build(c,s);if(L.ok)break}
+ L.pos.forEach(({r,col,y})=>{const x=MG+col*(L.cw+L.gap);g.textAlign='left';
+  if(r.t=='c'){g.fillStyle=TEAL;g.font=`800 ${L.fc}px ${FT}`;g.fillText(r.n.toUpperCase(),x,y+L.fc*1.15);g.fillStyle=YEL;g.fillRect(x,y+L.fc*1.4,L.cw*.3,7)}
+  else{const by=y+L.fn;g.fillStyle='#1b2a29';g.font=`700 ${L.fn}px ${FT}`;g.fillText(r.n,x,by);const nw=g.measureText(r.n).width;
+   g.fillStyle=TEAL;g.font=`800 ${L.fn}px ${FT}`;g.textAlign='right';g.fillText(r.price,x+L.cw,by);
+   if(nw+r.pw+60<L.cw){g.strokeStyle='#c9d1cc';g.lineWidth=3;g.setLineDash([3,10]);g.beginPath();g.moveTo(x+nw+18,by-8);g.lineTo(x+L.cw-r.pw-18,by-8);g.stroke();g.setLineDash([])}
+   g.textAlign='left';g.fillStyle='#66726f';g.font=`400 ${L.fd}px ${FT}`;r.ls.forEach((l,k)=>g.fillText(l,x,by+L.fd*1.35*(k+1)))}});
+ if(site){g.fillStyle=TEAL;g.fillRect(0,H-130,W,130);g.fillStyle=YEL;g.fillRect(0,H-130,W,10);g.fillStyle='#fff';g.textAlign='center';g.font=`600 46px ${FT}`;g.fillText('Pedidos online: '+site,W/2,H-45)}
+ return cv.toDataURL('image/jpeg',.92)}
 const NW=()=>S.web.filter(o=>o.status=='nuevo').length;
 const waNum=p=>{let d=String(p||'').replace(/\D/g,'').replace(/^0+/,'');if(d.startsWith('549'))return d;if(d.startsWith('54'))return '549'+d.slice(2);const m=d.match(/^(\d{2,4})15(\d{6,8})$/);if(m&&(m[1]+m[2]).length==10)d=m[1]+m[2];return '549'+d};
 const webRender=()=>{const el=$('#modal');el.className='on';el.innerHTML=webHTML()};
@@ -227,6 +256,7 @@ function renderModal(){
   if(m.t=='prod'){const cc=S.cats.find(c=>c.id==m.cat)||{},a=ar(cc),ph=m.foto!==undefined?m.foto:S.fotos[m.id];h=`<h2 style="margin:0">${m.id?'Editar':'Nuevo'} producto</h2><label>Nombre</label><input data-o="M" data-f="name" value="${esc(m.name)}"><label>Descripción (opcional)</label><input data-o="M" data-f="desc" value="${esc(m.desc)}"><div class="row"><div style="flex:1"><label>Precio</label><input type="number" inputmode="decimal" data-o="M" data-f="price" data-n="1" value="${m.price}"></div><div style="flex:1"><label>Se vende por (kg, docena…)</label><input data-o="M" data-f="unit" value="${esc(m.unit)}"></div></div>${cc.fotos?`<label>Foto (para mostrar al cliente)</label><div class="row">${ph?`<img src="${ph}" style="width:96px;height:96px;object-fit:cover;border-radius:12px">`:''}<button data-a="pickfoto">📷 ${ph?'Cambiar':'Elegir'} foto</button>${ph?'<button class="d" data-a="rmfoto">Quitar</button>':''}<input id="pf" type="file" accept="image/*" data-pf="1" hidden></div>${m.ferr?'<p class="err">No se pudo leer esa imagen.</p>':''}`:''}<label>Tipo de venta</label><div class="row">${[['u','Por unidad'],['kg','Por peso (kg)']].map(([k,n])=>`<button class="${(m.mode||'u')==k?'p':''}" data-a="pmode" data-v="${k}">${n}</button>`).join('')}</div>${m.mode=='kg'?'<p class="mute">El precio es por kg. Al vender tocás la cantidad y escribís, por ejemplo, 2,5 o 0,25.</p>':''}<label>Categoría</label><div class="chips" style="flex-wrap:wrap">${S.cats.filter(c=>ar(c)==a).map(c=>`<button class="${c.id==m.cat?'p':''}" data-a="pcat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div>${fbtn('saveProd',m.id,'delProd')}`}
   if(m.t=='move')h=`<h2 style="margin:0">${m.kind=='in'?'Ingreso':'Egreso'} de caja</h2><label>Concepto</label><input data-o="M" data-f="concept" value="${esc(m.concept)}"><label>Monto</label><input type="number" inputmode="decimal" data-o="M" data-f="amount" data-n="1" value="${m.amount}">${m.err?'<div class="err">Completá concepto y monto.</div>':''}${fbtn('saveMove')}`;
   if(m.t=='zoom'){const p=S.prods.find(p=>p.id==m.id);h=`<img src="${S.fotos[m.id]}" style="width:100%;border-radius:12px"><p><b>${esc(p.name)}</b>${p.desc?`<br><span class="mute">${esc(p.desc)}</span>`:''}</p><button class="p" style="width:100%" data-a="x">Cerrar</button>`}
+  if(m.t=='a4')h=`<h2 style="margin:0">Carta en A4</h2><img src="${A4URL}" style="width:100%;max-height:62vh;object-fit:contain;margin:10px 0;border:1px solid var(--line);background:#fff"><div class="row"><button class="p" style="flex:1" data-a="a4share">📲 Compartir</button><button style="flex:1" data-a="a4dl">⬇ Descargar</button><button style="flex:1" data-a="a4print">🖨 Imprimir</button></div>${m.msg?`<p class="mute">${m.msg}</p>`:''}<p><button data-a="x" style="width:100%">Cerrar</button></p>`;
   if(m.t=='close')h=`<h2 style="margin:0">¿Cerrar la caja?</h2><p>Se imprime el resumen del día y la caja queda en cero.</p><div class="row"><button class="d" data-a="doClose" style="flex:1">Cerrar e imprimir</button><button data-a="x" style="flex:1">Volver</button></div>`;
   el.innerHTML=`<div class="box sm">${h}</div>`;return}
  if(M&&M.t=='pay'){const t=total(E),rec=M.recv===''?0:+M.recv;
@@ -283,6 +313,10 @@ const A={
  pickfoto:()=>$('#pf').click(),
  rmfoto:()=>{M.foto='';renderModal()},
  zoom:v=>{M={t:'zoom',id:v};renderModal()},
+ a4:()=>{A4URL=cartaA4();const b=atob(A4URL.split(',')[1]);A4FILE=new File([Uint8Array.from(b,c=>c.charCodeAt(0))],'carta.jpg',{type:'image/jpeg'});M={t:'a4'};renderModal()},
+ a4dl:()=>{const a=document.createElement('a');a.href=A4URL;a.download='carta.jpg';a.click()},
+ a4share:()=>{if(navigator.canShare&&navigator.canShare({files:[A4FILE]}))navigator.share({files:[A4FILE],title:S.name}).catch(()=>{});else{A.a4dl();M.msg='Se descargó la imagen. Adjuntala desde WhatsApp.';renderModal()}},
+ a4print:()=>{$('#a4').innerHTML='<img src="'+A4URL+'">';document.body.classList.add('a4');setTimeout(()=>{window.print();document.body.classList.remove('a4')},80)},
  tab:v=>{if(v=='rapida'){E=newE('rapida');return editorRender()}V.tab=v;render()},
  sort:v=>{V.sort=v;render()},
  day:v=>{V.day=v;render()},
