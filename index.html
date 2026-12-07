@@ -52,6 +52,8 @@ h2{font-size:22px;margin:22px 0 8px}
 .pad button{min-height:62px;font-size:24px}
 .err{color:var(--bad);font-weight:600}
 #ticket{display:none}
+#alarm{display:none}#alarm.on{display:flex;position:fixed;inset:0;z-index:40;background:rgba(179,38,30,.93);align-items:center;justify-content:center;padding:20px;animation:alm 1s infinite alternate}
+.alarmbox{background:var(--card);border-radius:20px;padding:24px;max-width:420px;width:100%;text-align:center}@keyframes alm{to{background:rgba(240,180,41,.95)}}
 #a4{display:none}
 @media print{body.a4>*:not(#a4){display:none!important}body.a4 #a4{display:block!important}body.a4 #a4 img{height:270mm;width:auto;display:block;margin:0 auto}}
 @media(max-width:480px){.it{gap:5px}.it button{min-width:40px!important}.it input.gr{width:52px!important}.it .pr{min-width:62px!important}}
@@ -67,6 +69,7 @@ h2{font-size:22px;margin:22px 0 8px}
 <div id="modal"></div>
 <div id="ticket"></div>
 <div id="a4"></div>
+<div id="alarm"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -84,21 +87,24 @@ const auth=firebase.auth(),db=firebase.firestore();
 db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const SITE=location.href.split('#')[0].split('?')[0];
 const NOCAJA=()=>({open:false,start:0,sales:[],moves:[]});
-let S={name:'Mi Rotisería',tables:8,fee:2000,web:[],fotos:{},abierto:false,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[],movs:[]};
+let S={name:'Mi Rotisería',tables:8,fee:2000,tel:'2302 69-6494',web:[],fotos:{},abierto:false,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[],movs:[]};
 let loaded=false,unsubs=[];
 const fail=e=>{console.error(e);V.err='No se pudo guardar o leer. Revisá la conexión.';render()};
-const save=()=>db.doc('carta/main').set({abierto:!!S.abierto,fee:S.fee,name:S.name,tables:S.tables,cats:S.cats,prods:S.prods}).catch(fail);
-db.doc('carta/main').onSnapshot(d=>{if(d.exists){const x=d.data();Object.assign(S,{abierto:x.abierto===true,fee:x.fee??2000,name:x.name,tables:x.tables,cats:x.cats||[],prods:x.prods||[]})}loaded=true;V.err='';render()},fail);
+const save=()=>db.doc('carta/main').set({tel:S.tel||'',abierto:!!S.abierto,fee:S.fee,name:S.name,tables:S.tables,cats:S.cats,prods:S.prods}).catch(fail);
+db.doc('carta/main').onSnapshot(d=>{if(d.exists){const x=d.data();Object.assign(S,{tel:x.tel||'2302 69-6494',abierto:x.abierto===true,fee:x.fee??2000,name:x.name,tables:x.tables,cats:x.cats||[],prods:x.prods||[]})}loaded=true;V.err='';render()},fail);
 db.collection('fotos').onSnapshot(q=>{const f={};q.forEach(d=>f[d.id]=d.data().d);S.fotos=f;render()},()=>{});
 auth.onAuthStateChanged(u=>{
- unsubs.forEach(f=>f());unsubs=[];V.admin=!!u;
+ unsubs.forEach(f=>f());unsubs=[];V.admin=!!u;webInit=false;if(!u)alarmStop();
  if(u){if(V.tab=='carta')V.tab='pedidos';
   db.doc('carta/main').get().then(d=>{if(!d.exists){const x=seed();S.cats=x.cats;S.prods=x.prods;save()}}).catch(()=>{});
   unsubs.push(db.collection('orders').onSnapshot(q=>{S.orders=q.docs.map(d=>d.data());render()},fail));
   unsubs.push(db.doc('caja/actual').onSnapshot(d=>{S.caja=d.exists?d.data():NOCAJA();render()},fail));
   unsubs.push(db.collection('hist').onSnapshot(q=>{S.hist=q.docs.map(d=>d.data()).sort((a,b)=>b.ts-a.ts);render()},fail));
   unsubs.push(db.collection('movs').where('ts','>',Date.now()-120*864e5).onSnapshot(q=>{S.movs=q.docs.map(d=>d.data());render()},fail));
-  unsubs.push(db.collection('pedidos_web').onSnapshot(q=>{S.web=q.docs.map(d=>d.data());render()},fail));
+  unsubs.push(db.collection('pedidos_web').onSnapshot(q=>{S.web=q.docs.map(d=>d.data());
+   if(!webInit)q.docs.filter(d=>d.data().status=='nuevo').forEach(d=>alarmAdd(d.data().client));
+   else q.docChanges().forEach(c=>{if(c.type=='added'&&c.doc.data().status=='nuevo')alarmAdd(c.doc.data().client)});
+   webInit=true;render()},fail));
  }else{S.orders=[];S.web=[];S.hist=[];S.movs=[];S.caja=NOCAJA()}
  if(M&&M.t=='login')M=null;E=null;render()});
 let V={admin:false,tab:'carta'},M=null,E=null,EC=null,W=null;
@@ -138,7 +144,7 @@ function cajaHTML(){
  <div class="row" style="margin-top:12px"><button class="p" data-a="move" data-v="in">+ Ingreso</button><button data-a="move" data-v="out">− Egreso</button><span class="mute">Inicial ${fmt(c.start)}</span></div>
  <h2>Movimientos</h2><ul class="menu">${[...c.sales.map(s=>({t:s.time,l:'Cobro · '+s.label+' ('+s.method+')',a:s.total})),...c.moves.map(m=>({t:m.time,l:(m.kind=='in'?'Ingreso · ':'Egreso · ')+m.concept,a:m.kind=='in'?m.amount:-m.amount}))].sort((a,b)=>b.t.localeCompare(a.t)).map(x=>`<li><span class="mute">${x.t}</span><span>${esc(x.l)}</span><span class="dots"></span><span class="pr">${fmt(x.a)}</span></li>`).join('')||'<li class="mute">Sin movimientos todavía.</li>'}</ul>`}
 function histHTML(){return S.hist.length?`<h2>Cierres anteriores</h2><ul class="menu">${S.hist.slice(0,15).map(h=>`<li><span>${esc(h.date)}</span><span class="dots"></span><span class="pr">Ventas ${fmt(h.sales)}</span></li>`).join('')}</ul>`:''}
-function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><label>Costo de envío a domicilio</label><input type="number" inputmode="numeric" data-s="fee" value="${S.fee}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>Orden de los botones</h2><div class="card" style="max-width:460px">${tabs().map(t=>`<div class="it"><span class="n">${t[1]}</span><button data-a="tmove" data-v="${t[0]}:-1">▲</button><button data-a="tmove" data-v="${t[0]}:1">▼</button></div>`).join('')}<p class="mute">El orden se guarda en este dispositivo.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
+function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><label>Celular del local (sale en la carta A4)</label><input type="tel" data-s="tel" value="${esc(S.tel||'')}"><label>Costo de envío a domicilio</label><input type="number" inputmode="numeric" data-s="fee" value="${S.fee}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>Orden de los botones</h2><div class="card" style="max-width:460px">${tabs().map(t=>`<div class="it"><span class="n">${t[1]}</span><button data-a="tmove" data-v="${t[0]}:-1">▲</button><button data-a="tmove" data-v="${t[0]}:1">▼</button></div>`).join('')}<p class="mute">El orden se guarda en este dispositivo.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
 const PAN=false; // cambiar a true para mostrar Panadería
 const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['rapida','Venta rápida'],['historial','Historial'],['caja','Caja'],['carta','Carta'],...(PAN?[['pan','Panadería']]:[]),['ajustes','Ajustes']];
 let ORD=[];try{ORD=JSON.parse(localStorage.getItem('rot_tabs'))||[]}catch(e){}
@@ -185,7 +191,7 @@ function cartaA4(){
  g.fillStyle='#fffdf8';g.fillRect(0,0,W,H);g.fillStyle=TEAL;g.fillRect(0,0,W,270);g.fillStyle=YEL;g.fillRect(0,270,W,12);
  g.textAlign='center';g.fillStyle='#fff';let ns=118;const nm=S.name.toUpperCase();g.font=`800 ${ns}px ${FT}`;while(g.measureText(nm).width>W-200&&ns>50){ns-=4;g.font=`800 ${ns}px ${FT}`}
  g.fillText(nm,W/2,150);g.fillStyle=YEL;g.font=`600 46px ${FT}`;g.fillText('N U E S T R A   C A R T A',W/2,228);
- const site=location.protocol.startsWith('http')?location.href.split('#')[0].split('?')[0].replace(/index\.html$/,'').replace(/^https?:\/\//,'').replace(/\/$/,''):'';
+ const site=(S.tel||'').trim();
  const top=335,bottom=H-(site?170:70);
  const cats=S.cats.filter(c=>ar(c)=='comida'&&c.web!==false).map(c=>({c,ps:S.prods.filter(p=>p.cat==c.id)})).filter(x=>x.ps.length);
  const wrap=(t,w,font)=>{g.font=font;const o=[];let l='';for(const wd of t.split(' ')){const tt=l?l+' '+wd:wd;if(g.measureText(tt).width>w&&l){o.push(l);l=wd}else l=tt}if(l)o.push(l);return o.slice(0,3)};
@@ -201,8 +207,14 @@ function cartaA4(){
    g.fillStyle=TEAL;g.font=`800 ${L.fn}px ${FT}`;g.textAlign='right';g.fillText(r.price,x+L.cw,by);
    if(nw+r.pw+60<L.cw){g.strokeStyle='#c9d1cc';g.lineWidth=3;g.setLineDash([3,10]);g.beginPath();g.moveTo(x+nw+18,by-8);g.lineTo(x+L.cw-r.pw-18,by-8);g.stroke();g.setLineDash([])}
    g.textAlign='left';g.fillStyle='#66726f';g.font=`400 ${L.fd}px ${FT}`;r.ls.forEach((l,k)=>g.fillText(l,x,by+L.fd*1.35*(k+1)))}});
- if(site){g.fillStyle=TEAL;g.fillRect(0,H-130,W,130);g.fillStyle=YEL;g.fillRect(0,H-130,W,10);g.fillStyle='#fff';g.textAlign='center';g.font=`600 46px ${FT}`;g.fillText('Pedidos online: '+site,W/2,H-45)}
+ if(site){g.fillStyle=TEAL;g.fillRect(0,H-130,W,130);g.fillStyle=YEL;g.fillRect(0,H-130,W,10);g.fillStyle='#fff';g.textAlign='center';g.font=`600 46px ${FT}`;g.fillText('Pedidos y consultas: '+site,W/2,H-45)}
  return cv.toDataURL('image/jpeg',.92)}
+let ALARM=null,webInit=false,AC=null,SOUND=false,alarmTimer=null,alarmTitle='';
+document.addEventListener('pointerdown',()=>{try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume();SOUND=true;const el=$('#snd');if(el)el.textContent='🔔 Alarma de pedidos web activada'}catch(e){}});
+function beep(){if(!AC||AC.state!='running')return;const t=AC.currentTime;[[880,0],[1175,.22],[880,.44],[1175,.66]].forEach(([f,o])=>{const os=AC.createOscillator(),g=AC.createGain();os.type='square';os.frequency.value=f;g.gain.setValueAtTime(0,t+o);g.gain.linearRampToValueAtTime(.25,t+o+.02);g.gain.linearRampToValueAtTime(0,t+o+.2);os.connect(g);g.connect(AC.destination);os.start(t+o);os.stop(t+o+.22)})}
+function alarmUI(){const a=$('#alarm');if(!ALARM){a.className='';a.innerHTML='';return}a.className='on';a.innerHTML=`<div class="alarmbox"><div style="font-size:56px">🔔</div><h2 style="margin:6px 0">¡Nuevo pedido web!</h2><p>${ALARM.length==1?esc(ALARM[0]||'Cliente'):ALARM.length+' pedidos por confirmar'}</p><button class="a" style="min-height:64px;font-size:20px;width:100%" data-a="alarmOk">Ver pedidos</button></div>`}
+function alarmAdd(n){ALARM=ALARM||[];ALARM.push(n);alarmUI();if(!alarmTimer){alarmTitle=document.title;let k=0;beep();alarmTimer=setInterval(()=>{beep();document.title=(k++%2)?alarmTitle:'🔔 ¡NUEVO PEDIDO!'},1500)}}
+function alarmStop(){if(alarmTimer){clearInterval(alarmTimer);alarmTimer=null;if(alarmTitle)document.title=alarmTitle}ALARM=null;alarmUI()}
 const NW=()=>S.web.filter(o=>o.status=='nuevo').length;
 const waNum=p=>{let d=String(p||'').replace(/\D/g,'').replace(/^0+/,'');if(d.startsWith('549'))return d;if(d.startsWith('54'))return '549'+d.slice(2);const m=d.match(/^(\d{2,4})15(\d{6,8})$/);if(m&&(m[1]+m[2]).length==10)d=m[1]+m[2];return '549'+d};
 const webRender=()=>{const el=$('#modal');el.className='on';el.innerHTML=webHTML()};
@@ -225,7 +237,7 @@ function webHTML(){
  <p class="mute">Te escribimos por WhatsApp para confirmar tu pedido.</p></div></div></div>`}
 const body=t=>t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='historial'?historialHTML():t=='ajustes'?ajustesHTML():t=='pan'?'<h2 style="margin:0">Panadería</h2>'+menuHTML(1,'pan'):V.admin?'<h2 style="margin:0">Carta de comidas</h2>'+menuHTML(1,'comida'):publicHTML();
 function render(){
- $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?tabs().map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}${t[0]=='pedidos'&&NW()?' 🔔'+NW():''}</button>`).join('')+`<button class="${S.abierto?'a':''}" data-a="tgl">${S.abierto?'🟢 Web ABIERTA':'🔴 Web cerrada'}</button>`+'<button data-a="out">Salir</button>':'');
+ $('#hd').innerHTML=`<h1>${esc(S.name)}</h1>`+(V.admin?tabs().map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}${t[0]=='pedidos'&&NW()?' 🔔'+NW():''}</button>`).join('')+`<button class="${S.abierto?'a':''}" data-a="tgl">${S.abierto?'🟢 Web ABIERTA':'🔴 Web cerrada'}</button>`+'<button data-a="out">Salir</button>'+`<span id="snd" style="width:100%;text-align:center;font-size:13px;opacity:.85">${SOUND?'🔔 Alarma de pedidos web activada':'🔇 Tocá cualquier parte para activar el sonido de la alarma'}</span>`:'');
  $('#ft').innerHTML=V.admin?'':'<button data-a="pin">Acceder</button>';
  const t=V.admin?V.tab:'carta';
  $('#app').innerHTML=body(t);
@@ -317,6 +329,7 @@ const A={
  a4dl:()=>{const a=document.createElement('a');a.href=A4URL;a.download='carta.jpg';a.click()},
  a4share:()=>{if(navigator.canShare&&navigator.canShare({files:[A4FILE]}))navigator.share({files:[A4FILE],title:S.name}).catch(()=>{});else{A.a4dl();M.msg='Se descargó la imagen. Adjuntala desde WhatsApp.';renderModal()}},
  a4print:()=>{$('#a4').innerHTML='<img src="'+A4URL+'">';document.body.classList.add('a4');setTimeout(()=>{window.print();document.body.classList.remove('a4')},80)},
+ alarmOk:()=>{alarmStop();V.tab='pedidos';render()},
  tab:v=>{if(v=='rapida'){E=newE('rapida');return editorRender()}V.tab=v;render()},
  sort:v=>{V.sort=v;render()},
  day:v=>{V.day=v;render()},
