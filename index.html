@@ -90,11 +90,11 @@ const auth=firebase.auth(),db=firebase.firestore();
 db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const SITE=location.href.split('#')[0].split('?')[0];
 const NOCAJA=()=>({open:false,start:0,sales:[],moves:[]});
-let S={name:'Mi Rotisería',tables:8,fee:2000,tel:'2302 69-6494',web:[],fotos:{},abierto:false,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[],movs:[]};
+let S={name:'Mi Rotisería',tables:8,fee:2000,tel:'2302 69-6494',promos:[],web:[],fotos:{},abierto:false,cats:[],prods:[],orders:[],caja:NOCAJA(),hist:[],movs:[]};
 let loaded=false,unsubs=[];
 const fail=e=>{console.error(e);V.err='No se pudo guardar o leer. Revisá la conexión.';render()};
-const save=()=>db.doc('carta/main').set({tel:S.tel||'',abierto:!!S.abierto,fee:S.fee,name:S.name,tables:S.tables,cats:S.cats,prods:S.prods}).catch(fail);
-db.doc('carta/main').onSnapshot(d=>{if(d.exists){const x=d.data();Object.assign(S,{tel:x.tel||'2302 69-6494',abierto:x.abierto===true,fee:x.fee??2000,name:x.name,tables:x.tables,cats:x.cats||[],prods:x.prods||[]})}loaded=true;V.err='';render()},fail);
+const save=()=>db.doc('carta/main').set({promos:S.promos||[],tel:S.tel||'',abierto:!!S.abierto,fee:S.fee,name:S.name,tables:S.tables,cats:S.cats,prods:S.prods}).catch(fail);
+db.doc('carta/main').onSnapshot(d=>{if(d.exists){const x=d.data();Object.assign(S,{promos:x.promos||[],tel:x.tel||'2302 69-6494',abierto:x.abierto===true,fee:x.fee??2000,name:x.name,tables:x.tables,cats:x.cats||[],prods:x.prods||[]})}loaded=true;V.err='';render()},fail);
 db.collection('fotos').onSnapshot(q=>{const f={};q.forEach(d=>f[d.id]=d.data().d);S.fotos=f;render()},()=>{});
 auth.onAuthStateChanged(u=>{
  unsubs.forEach(f=>f());unsubs=[];V.admin=!!u;webInit=false;if(!u)alarmStop();
@@ -111,7 +111,7 @@ auth.onAuthStateChanged(u=>{
  }else{S.orders=[];S.web=[];S.hist=[];S.movs=[];S.caja=NOCAJA()}
  if(M&&M.t=='login')M=null;E=null;render()});
 let V={admin:false,tab:'carta'},M=null,E=null,EC=null,W=null;
-const total=o=>o.items.reduce((a,i)=>a+Math.round(i.price*i.qty),0)+(o.delivery?(o.fee??S.fee):0);
+const total=o=>o.items.reduce((a,i)=>a+Math.round(i.price*i.qty),0)+(o.delivery?(o.fee??S.fee):0)-(o.disc||[]).reduce((a,d)=>a+d.a,0);
 const openOrder=(t,m)=>S.orders.find(o=>o.type==t&&o.status!='paid'&&(t=='pedido'||o.mesa==m));
 
 /* ---------- vistas ---------- */
@@ -155,14 +155,14 @@ function cajaHTML(){
 function histHTML(){return S.hist.length?`<h2>Cierres anteriores</h2><ul class="menu">${S.hist.slice(0,15).map(h=>`<li><span>${esc(h.date)}</span><span class="dots"></span><span class="pr">Ventas ${fmt(h.sales)}</span></li>`).join('')}</ul>`:''}
 function ajustesHTML(){return `<h2>Ajustes</h2><div class="card" style="max-width:460px"><label>Nombre del local (sale en los tickets)</label><input data-s="name" value="${esc(S.name)}"><label>Cantidad de mesas</label><input type="number" inputmode="numeric" data-s="tables" value="${S.tables}"><label>Celular del local (sale en la carta A4)</label><input type="tel" data-s="tel" value="${esc(S.tel||'')}"><label>Costo de envío a domicilio</label><input type="number" inputmode="numeric" data-s="fee" value="${S.fee}"><p class="mute">Los datos se guardan en la nube y se ven igual en todas tus computadoras.</p></div><h2>Orden de los botones</h2><div class="card" style="max-width:460px">${tabs().map(t=>`<div class="it"><span class="n">${t[1]}</span><button data-a="tmove" data-v="${t[0]}:-1">▲</button><button data-a="tmove" data-v="${t[0]}:1">▼</button></div>`).join('')}<p class="mute">El orden se guarda en este dispositivo.</p></div><h2>QR de la carta</h2><div class="card" style="max-width:460px"><div id="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div><p class="mute">${esc(SITE)}</p><button class="p" data-a="printQR">Imprimir QR</button></div>`}
 const PAN=false; // cambiar a true para mostrar Panadería
-const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['rapida','Venta rápida'],['historial','Historial'],['caja','Caja'],['carta','Carta'],...(PAN?[['pan','Panadería']]:[]),['ajustes','Ajustes']];
+const TABS=[['pedidos','Pedidos'],['mesas','Mesas'],['rapida','Venta rápida'],['historial','Historial'],['caja','Caja'],['carta','Carta'],...(PAN?[['pan','Panadería']]:[]),['promos','Promos'],['ajustes','Ajustes']];
 let ORD=[];try{ORD=JSON.parse(localStorage.getItem('rot_tabs'))||[]}catch(e){}
 const tabs=()=>{const o=ORD.filter(k=>TABS.some(t=>t[0]==k));TABS.forEach(t=>{if(!o.includes(t[0]))o.push(t[0])});return o.map(k=>TABS.find(t=>t[0]==k))};
 const ar=c=>c.area||'comida';
 const dayKey=t=>new Date(t).toLocaleDateString('sv-SE');
 const lab=d=>new Date(d+'T12:00').toLocaleDateString('es-AR',{weekday:'short',day:'numeric',month:'short'});
 function mv(arr,id,d,pred){const ix=arr.map((x,i)=>i).filter(i=>pred(arr[i])),k=ix.findIndex(i=>arr[i].id==id),j=k+d;if(j<0||j>=ix.length)return;[arr[ix[k]],arr[ix[j]]]=[arr[ix[j]],arr[ix[k]]]}
-function publicHTML(){const pan=PAN&&S.cats.some(c=>ar(c)=='pan');if(!pan)V.parea='comida';return (loaded?banner():'')+(S.abierto&&webCats().length?`<div class="row" style="justify-content:center;margin-bottom:12px"><button class="a" style="min-height:56px;font-size:18px" data-a="wopen">🛒 Realizar pedido</button></div>`:'')+(pan?`<div class="row" style="justify-content:center;margin-bottom:8px"><button class="${V.parea!='pan'?'p':''}" data-a="parea" data-v="comida">Comidas</button><button class="${V.parea=='pan'?'p':''}" data-a="parea" data-v="pan">Panadería</button></div>`:'')+menuHTML(0,V.parea||'comida')}
+function publicHTML(){const pan=PAN&&S.cats.some(c=>ar(c)=='pan');if(!pan)V.parea='comida';return (loaded?banner()+promoBox():'')+(S.abierto&&webCats().length?`<div class="row" style="justify-content:center;margin-bottom:12px"><button class="a" style="min-height:56px;font-size:18px" data-a="wopen">🛒 Realizar pedido</button></div>`:'')+(pan?`<div class="row" style="justify-content:center;margin-bottom:8px"><button class="${V.parea!='pan'?'p':''}" data-a="parea" data-v="comida">Comidas</button><button class="${V.parea=='pan'?'p':''}" data-a="parea" data-v="pan">Panadería</button></div>`:'')+menuHTML(0,V.parea||'comida')}
 function dayInfo(day){const R=S.movs.filter(m=>m.day==day);if(!R.length)return null;const vs=R.filter(m=>m.kind=='venta'),sum=a=>a.reduce((x,m)=>x+m.total,0),prods={};
  vs.forEach(m=>(m.items||[]).forEach(i=>{const k=i.name+(i.u=='kg'?' (kg)':'');prods[k]=Math.round(((prods[k]||0)+i.qty)*1000)/1000}));
  return{R,vs,total:sum(vs),n:vs.length,by:x=>sum(vs.filter(m=>m.method==x)),inn:sum(R.filter(m=>m.kind=='in')),out:sum(R.filter(m=>m.kind=='out')),prods,list:[...R].sort(V.sort=='monto'?(a,b)=>b.total-a.total:(a,b)=>b.ts-a.ts)}}
@@ -188,6 +188,27 @@ function historialHTML(){
  <h2>Productos vendidos</h2><ul class="menu">${Object.entries(d.prods).sort((a,b)=>b[1]-a[1]).map(([n,q])=>`<li><span>${esc(n)}</span><span class="dots"></span><span class="pr">${q}</span></li>`).join('')||'<li class="mute">Sin ventas.</li>'}</ul>
  <div class="row"><h2 style="margin:18px 0 8px">Movimientos</h2><span class="sp mute">Ordenar por</span><button class="${V.sort!='monto'?'p':''}" data-a="sort" data-v="fecha">Hora</button><button class="${V.sort=='monto'?'p':''}" data-a="sort" data-v="monto">Monto</button></div><ul class="menu">${d.list.map(m=>`<li><span class="mute">${m.time}</span><span>${sale(m)?(m.src=='pedido'?'Pedido · ':m.src=='web'?'Pedido web · ':'')+esc(m.label)+` <span class="mute">(${m.method})</span><br><span class="mute">${(m.items||[]).map(i=>fq(i)+' × '+esc(i.name)).join(', ')}</span>`:(m.kind=='in'?'Ingreso · ':'Egreso · ')+esc(m.label)}</span><span class="dots"></span><span class="pr">${fmt(m.kind=='out'?-m.total:m.total)}</span></li>`).join('')}</ul>`;
  return h}
+const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const tname=t=>!t||t=='all'?'todo el pedido':t.startsWith('cat:')?(S.cats.find(c=>c.id==t.slice(4))||{}).name||'?':(S.prods.find(p=>p.id==t.slice(5))||{}).name||'?';
+const promoText=p=>p.type=='pct'?`${p.pct}% de descuento llevando ${p.min} o más de ${tname(p.target)}`:p.type=='tier'?`${tname(p.target)} a ${fmt(p.price)} c/u desde ${p.min} unidades`:`Por cada ${p.per>1?p.per+' unidades':'unidad'} de ${tname(p.target)}: ${p.gq} de ${tname(p.gift)} gratis`;
+const daysText=p=>p.days&&p.days.length?'Solo '+p.days.slice().sort((a,b)=>((a+6)%7)-((b+6)%7)).map(d=>DIAS[d]).join(', '):'Todos los días';
+const canalText=p=>({web:'Solo pedidos web',local:'Solo en el local'}[p.canal]||'Web y local');
+const promoOk=(p,canal,date)=>p.on!==false&&((p.canal||'todos')=='todos'||p.canal==canal)&&(!(p.days&&p.days.length)||p.days.includes(new Date((date||dayKey(Date.now()))+'T12:00').getDay()));
+const iprod=i=>S.prods.find(p=>p.id==String(i.pid).replace(':h',''));
+const imatch=(i,t)=>{if(!iprod(i))return false;if(!t||t=='all')return true;const p=iprod(i);return t=='cat:'+p.cat||t=='prod:'+p.id};
+const iu=i=>(String(i.pid).endsWith(':h')?.5:1)*i.qty;
+function promoCalc(items,canal,date){const P=(S.promos||[]).filter(p=>promoOk(p,canal,date)),best=items.map(()=>null),out=[];
+ P.forEach(p=>{if(p.type=='free')return;const idx=[];items.forEach((i,k)=>{if(imatch(i,p.target))idx.push(k)});if(idx.reduce((x,k)=>x+iu(items[k]),0)<p.min)return;
+  idx.forEach(k=>{const i=items[k],a=p.type=='pct'?Math.round(Math.round(i.price*i.qty)*p.pct/100):Math.max(0,Math.round((i.price-(String(i.pid).endsWith(':h')?p.price/2:p.price))*i.qty));if(a>0&&(!best[k]||a>best[k].a))best[k]={p,a}})});
+ const sum={};best.forEach(b=>{if(b)sum[b.p.id]=(sum[b.p.id]||0)+b.a});
+ P.forEach(p=>{if(sum[p.id])out.push({n:p.name,a:sum[p.id]})});
+ P.forEach(p=>{if(p.type!='free')return;const g=Math.floor(items.filter(i=>imatch(i,p.target)).reduce((x,i)=>x+iu(i),0)/(p.per||1))*(p.gq||1);if(g>0){const gl=[];items.filter(i=>imatch(i,p.gift)).forEach(i=>{for(let k=0;k<Math.floor(i.qty);k++)gl.push(i.price)});gl.sort((x,y)=>x-y);const a=gl.slice(0,g).reduce((x,y)=>x+y,0);if(a>0)out.push({n:p.name,a})}});
+ return out}
+const sigOf=o=>JSON.stringify([o.date||'',o.items.map(i=>[i.pid,i.qty,i.price])]);
+function refreshDisc(){const sg=sigOf(E);if(E.dsig!==sg){if(E.dsig===undefined&&!E.isNew)E.disc=E.disc||[];else E.disc=promoCalc(E.items,E.web?'web':'local',E.date);E.dsig=sg}}
+const tgtOpts=(sel,all)=>(all?`<option value="all"${sel=='all'?' selected':''}>Todo el pedido</option>`:`<option value=""${sel?'':' selected'}>Elegí…</option>`)+`<optgroup label="Categorías">${S.cats.map(c=>`<option value="cat:${c.id}"${sel=='cat:'+c.id?' selected':''}>${esc(c.name)}</option>`).join('')}</optgroup><optgroup label="Productos">${S.prods.map(p=>`<option value="prod:${p.id}"${sel=='prod:'+p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</optgroup>`;
+function promoBox(){const L=(S.promos||[]).filter(p=>p.on!==false&&p.canal!='local');if(!L.length)return '';return `<div class="card" style="border-color:var(--acc);margin:10px 0"><b>🎁 Promociones</b>${L.map(p=>`<div style="margin-top:8px"><b>${esc(p.name)}</b>${promoOk(p,'web')?' <b style="color:var(--ok)">· ¡Vigente hoy!</b>':''}<br><span class="mute">${promoText(p)} · ${daysText(p)}</span></div>`).join('')}</div>`}
+function promosHTML(){return `<div class="row"><h2 style="margin:0">Promociones</h2><button class="a sp" data-a="promo" style="min-height:56px;font-size:18px">+ Nueva promo</button></div><p class="mute">Las promos activas se aplican solas al armar pedidos, mesas y ventas, y los clientes las ven en la carta y en el pedido web.</p>`+((S.promos||[]).map(p=>`<div class="card" style="margin-top:10px${p.on!==false?'':';opacity:.6'}"><div class="row"><b style="font-size:18px">${esc(p.name)}</b><span class="sp"></span><button class="${p.on!==false?'p':''}" data-a="ptog" data-v="${p.id}">${p.on!==false?'🟢 Activa':'⚪ Apagada'}</button><button data-a="promo" data-v="${p.id}">Editar</button></div><div>${promoText(p)}</div><div class="mute">${daysText(p)} · ${canalText(p)}</div></div>`).join('')||'<p class="mute">Todavía no hay promociones.</p>')}
 let HALF=false;
 const nq=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:NaN};
 const fq=i=>i.u=='kg'?(+i.qty.toFixed(3)).toString().replace('.',',')+' kg':i.qty;
@@ -244,19 +265,19 @@ function webHTML(){
  const cats=webCats();
  if(!cats.length)return `<div class="box sm"><h2 style="margin:0">Pedidos web</h2><p>Por el momento no hay productos disponibles para pedir online.</p><button class="p" style="width:100%" data-a="wclose">Cerrar</button></div>`;
  if(!cats.find(c=>c.id==W.cat))W.cat=cats[0]&&cats[0].id;
- const sub=W.items.reduce((a,i)=>a+Math.round(i.price*i.qty),0),fee=W.delivery?S.fee:0;
+ const sub=W.items.reduce((a,i)=>a+Math.round(i.price*i.qty),0),fee=W.delivery?S.fee:0,dl=promoCalc(W.items,'web'),dsum=dl.reduce((a,x)=>a+x.a,0);
  return `<div class="box"><div class="row"><h2 style="margin:0">Realizar pedido</h2><button class="sp" data-a="wclose">Cerrar</button></div>
- <div class="ed" style="margin-top:12px"><div><div class="row" style="margin-bottom:8px"><button class="${W.half?'a':''}" style="min-height:52px" data-a="whalf">${W.half?'☑ MITAD activada':'☐ Mitad'}</button>${W.half?'<span class="mute">Tocá un producto para agregar su mitad</span>':''}</div><div class="chips">${cats.map(c=>`<button class="${c.id==W.cat?'p':''}" data-a="wcat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div><div class="grid">${S.prods.filter(p=>p.cat==W.cat).map(p=>tile(p,'w')).join('')}</div></div>
+ ${promoBox()}<div class="ed" style="margin-top:12px"><div><div class="row" style="margin-bottom:8px"><button class="${W.half?'a':''}" style="min-height:52px" data-a="whalf">${W.half?'☑ MITAD activada':'☐ Mitad'}</button>${W.half?'<span class="mute">Tocá un producto para agregar su mitad</span>':''}</div><div class="chips">${cats.map(c=>`<button class="${c.id==W.cat?'p':''}" data-a="wcat" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div><div class="grid">${S.prods.filter(p=>p.cat==W.cat).map(p=>tile(p,'w')).join('')}</div></div>
  <div class="card"><h2 style="margin:0 0 6px">Tu pedido</h2>${W.items.map(i=>`<div class="it"><span class="n">${esc(i.name)}</span>${rowQty(i,'w')}<span class="pr" style="min-width:70px;text-align:right">${fmt(i.price*i.qty)}</span></div>`).join('')||'<p class="mute">Tocá un producto para agregarlo.</p>'}
  <label>Nombre y apellido</label><input data-o="W" data-f="client" value="${esc(W.client)}"><label>Celular</label><input type="tel" inputmode="tel" data-o="W" data-f="phone" value="${esc(W.phone)}">
  <label>¿Llevar a domicilio? (+${fmt(S.fee)})</label><div class="row"><button style="flex:1" class="${W.delivery?'p':''}" data-a="wdel" data-v="1">Sí</button><button style="flex:1" class="${W.delivery?'':'p'}" data-a="wdel" data-v="0">No, retiro</button></div>
  ${W.delivery?`<label>Dirección</label><input data-o="W" data-f="address" value="${esc(W.address)}">`:''}
  <label>Aclaraciones (opcional)</label><input data-o="W" data-f="note" value="${esc(W.note)}">
- ${W.delivery?`<div class="row" style="margin-top:10px"><span>Envío</span><span class="pr sp">${fmt(fee)}</span></div>`:''}
- <div class="row" style="margin:10px 0"><span>Total</span><span class="tot sp">${fmt(sub+fee)}</span></div>
+ ${dl.map(d=>`<div class="row" style="margin-top:10px"><span>🎁 ${esc(d.n)}</span><span class="pr sp" style="color:var(--ok)">−${fmt(d.a)}</span></div>`).join('')}${W.delivery?`<div class="row" style="margin-top:10px"><span>Envío</span><span class="pr sp">${fmt(fee)}</span></div>`:''}
+ <div class="row" style="margin:10px 0"><span>Total</span><span class="tot sp">${fmt(sub-dsum+fee)}</span></div>
  ${oddH(W.items)?'<p class="err">⚠ Falta otra mitad: las mitades tienen que ser de a 2 para completar una pizza entera.</p>':''}${W.err?`<p class="err">${esc(W.err)}</p>`:''}<button class="a" style="width:100%;min-height:58px;font-size:18px" ${oddH(W.items)?'disabled':''} data-a="wsend">Enviar pedido</button>
  <p class="mute">Te escribimos por WhatsApp para confirmar tu pedido.</p></div></div></div>`}
-const body=t=>t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='historial'?historialHTML():t=='ajustes'?ajustesHTML():t=='pan'?'<h2 style="margin:0">Panadería</h2>'+menuHTML(1,'pan'):V.admin?'<h2 style="margin:0">Carta de comidas</h2>'+menuHTML(1,'comida'):publicHTML();
+const body=t=>t=='pedidos'?pedidosHTML():t=='mesas'?mesasHTML():t=='caja'?cajaHTML():t=='historial'?historialHTML():t=='promos'?promosHTML():t=='ajustes'?ajustesHTML():t=='pan'?'<h2 style="margin:0">Panadería</h2>'+menuHTML(1,'pan'):V.admin?'<h2 style="margin:0">Carta de comidas</h2>'+menuHTML(1,'comida'):publicHTML();
 function render(){
  $('#hd').innerHTML=`<h1><img class="logo${V.admin?' sm':''}" src="${LOGO}" alt="${esc(S.name)}"></h1>`+(V.admin?tabs().map(t=>`<button class="${V.tab==t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}${t[0]=='pedidos'&&NW()?' 🔔'+NW():''}</button>`).join('')+`<button class="${S.abierto?'a':''}" data-a="tgl">${S.abierto?'🟢 Web ABIERTA':'🔴 Web cerrada'}</button>`+'<button data-a="out">Salir</button>'+`<span id="snd" style="width:100%;text-align:center;font-size:13px;opacity:.85">${SOUND?'🔔 Alarma de pedidos web activada':'🔇 Tocá cualquier parte para activar el sonido de la alarma'}</span>`:'');
  $('#ft').innerHTML=V.admin?'':'<button data-a="pin">Acceder</button>';
@@ -267,7 +288,7 @@ function render(){
  if(!W)renderModal()}
 
 /* ---------- modales ---------- */
-function editorHTML(){
+function editorHTML(){refreshDisc();
  const cats=S.cats.filter(c=>PAN||ar(c)!='pan');if(!EC||!cats.find(c=>c.id==EC))EC=cats[0]&&cats[0].id;
  const ttl=E.type=='mesa'?'Mesa '+E.mesa:E.type=='rapida'?'Venta rápida':(E.isNew?'Nuevo pedido':'Pedido');
  return `<div class="box"><div class="row"><h2 style="margin:0">${ttl}</h2><button class="sp" data-a="saveE">${E.type=='rapida'?'Cerrar':'Guardar y cerrar'}</button></div>
@@ -277,7 +298,7 @@ function editorHTML(){
  <div class="card"><h2 style="margin:0 0 6px">Detalle</h2>${E.items.map(i=>`<div class="it"><span class="n">${esc(i.name)}<br><span class="mute">${fmt(i.price)} c/u</span></span>${rowQty(i,'')}<span class="pr" style="min-width:70px;text-align:right">${fmt(i.price*i.qty)}</span></div>`).join('')||'<p class="mute">Tocá un producto para agregarlo.</p>'}
  <div class="row" style="align-items:flex-end;margin-top:8px"><div style="flex:2;min-width:110px"><label>Producto libre</label><input data-o="M0" data-f="fname" value="${esc(M0.fname||'')}"></div><div style="flex:1;min-width:80px"><label>Precio</label><input type="number" inputmode="decimal" data-o="M0" data-f="fprice" data-n="1" value="${M0.fprice||''}"></div><button class="a" data-a="addFree">+</button></div>
  <label>Notas</label><input data-o="E" data-f="note" value="${esc(E.note)}" placeholder="Sin cebolla, bien cocida…">
- ${oddH(E.items)?'<p class="err">⚠ Falta otra mitad: las mitades tienen que ser de a 2 para completar una pizza entera.</p>':''}${E.delivery?`<div class="it"><span class="n">Envío a domicilio</span><span class="pr">${fmt(E.fee??S.fee)}</span></div>`:''}<div class="row" style="margin:12px 0"><span>Total</span><span class="tot sp">${fmt(total(E))}</span></div>
+ ${(E.disc||[]).map(d=>`<div class="it"><span class="n">🎁 ${esc(d.n)}</span><span class="pr" style="color:var(--ok)">−${fmt(d.a)}</span></div>`).join('')}${oddH(E.items)?'<p class="err">⚠ Falta otra mitad: las mitades tienen que ser de a 2 para completar una pizza entera.</p>':''}${E.delivery?`<div class="it"><span class="n">Envío a domicilio</span><span class="pr">${fmt(E.fee??S.fee)}</span></div>`:''}<div class="row" style="margin:12px 0"><span>Total</span><span class="tot sp">${fmt(total(E))}</span></div>
  <div class="row"><button class="p" data-a="saveE">${E.type=='rapida'?'Cerrar':'💾 Guardar y cerrar'}</button><button data-a="printE" data-v="cocina" ${oddH(E.items)?'disabled':''}>Imprimir comanda</button><button data-a="printE" data-v="cobro" ${oddH(E.items)?'disabled':''}>Imprimir cuenta</button>${E.type=='pedido'?`<button data-a="ready">${E.ready?'Marcar en preparación':'Marcar listo'}</button>`:''}</div>
  ${E.type=='pedido'&&E.phone?`<div class="row" style="margin-top:8px"><button class="p" style="flex:1" data-a="wa">💬 ${E.web&&E.status=='nuevo'?'Confirmar por WhatsApp':'Escribir por WhatsApp'}</button>${E.delivery?'':`<button class="a" style="flex:1" data-a="waReady">✅ Avisar que está listo</button>`}</div>`:''}<div class="row" style="margin-top:8px"><button class="a" style="flex:1;min-height:58px;font-size:18px" data-a="pay" ${E.items.length&&!oddH(E.items)?'':'disabled'}>Cobrar</button>${E.isNew?'':'<button class="d" data-a="delE">Eliminar</button>'}</div></div></div></div>`}
 function renderModal(){
@@ -290,6 +311,12 @@ function renderModal(){
   if(m.t=='move')h=`<h2 style="margin:0">${m.kind=='in'?'Ingreso':'Egreso'} de caja</h2><label>Concepto</label><input data-o="M" data-f="concept" value="${esc(m.concept)}"><label>Monto</label><input type="number" inputmode="decimal" data-o="M" data-f="amount" data-n="1" value="${m.amount}">${m.err?'<div class="err">Completá concepto y monto.</div>':''}${fbtn('saveMove')}`;
   if(m.t=='zoom'){const p=S.prods.find(p=>p.id==m.id);h=`<img src="${S.fotos[m.id]}" style="width:100%;border-radius:12px"><p><b>${esc(p.name)}</b>${p.desc?`<br><span class="mute">${esc(p.desc)}</span>`:''}</p><button class="p" style="width:100%" data-a="x">Cerrar</button>`}
   if(m.t=='a4')h=`<h2 style="margin:0">Carta en A4</h2><img src="${A4URL}" style="width:100%;max-height:62vh;object-fit:contain;margin:10px 0;border:1px solid var(--line);background:#fff"><div class="row"><button class="p" style="flex:1" data-a="a4share">📲 Compartir</button><button style="flex:1" data-a="a4dl">⬇ Descargar</button><button style="flex:1" data-a="a4print">🖨 Imprimir</button></div>${m.msg?`<p class="mute">${m.msg}</p>`:''}<p><button data-a="x" style="width:100%">Cerrar</button></p>`;
+  if(m.t=='promo'){const T=m.type,sel=(f,all)=>`<select data-o="M" data-f="${f}" style="width:100%;min-height:48px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:0 8px">${tgtOpts(m[f],all)}</select>`,num=(f,l)=>`<label>${l}</label><input type="number" inputmode="decimal" data-o="M" data-f="${f}" data-n="1" value="${m[f]}">`;
+   h=`<h2 style="margin:0">${m.id?'Editar':'Nueva'} promo</h2><label>Nombre (lo ve el cliente)</label><input data-o="M" data-f="name" value="${esc(m.name)}"><label>Tipo</label><div class="row">${[['pct','% por cantidad'],['tier','Precio por cantidad'],['free','Regalo']].map(([k,n])=>`<button class="${T==k?'p':''}" data-a="ptype" data-v="${k}">${n}</button>`).join('')}</div>`
+   +(T=='pct'?`<label>Aplica a</label>${sel('target',1)}${num('min','Cantidad mínima')}${num('pct','Descuento %')}`:'')
+   +(T=='tier'?`<label>Producto o categoría</label>${sel('target')}${num('min','Desde esta cantidad')}${num('price','Precio por unidad')}`:'')
+   +(T=='free'?`<label>Por la compra de</label>${sel('target')}${num('per','Por cada (unidades)')}<label>Regala (de la carta)</label>${sel('gift')}${num('gq','Unidades gratis por cada grupo')}`:'')
+   +`<label>Días (sin marcar = todos)</label><div class="row">${[1,2,3,4,5,6,0].map(d=>`<button style="min-width:44px;padding:0 8px" class="${m.days.includes(d)?'p':''}" data-a="pday" data-v="${d}">${DIAS[d].slice(0,2)}</button>`).join('')}</div><label>Dónde aplica</label><div class="row">${[['todos','Web y local'],['web','Solo web'],['local','Solo local']].map(([k,n])=>`<button class="${m.canal==k?'p':''}" data-a="pcanal" data-v="${k}">${n}</button>`).join('')}</div>${m.err?'<p class="err">Completá todos los datos.</p>':''}${fbtn('psave',m.id,'pdel')}`}
   if(m.t=='close')h=`<h2 style="margin:0">¿Cerrar la caja?</h2><p>Se imprime el resumen del día y la caja queda en cero.</p><div class="row"><button class="d" data-a="doClose" style="flex:1">Cerrar e imprimir</button><button data-a="x" style="flex:1">Volver</button></div>`;
   el.innerHTML=`<div class="box sm">${h}</div>`;return}
  if(M&&M.t=='pay'){const t=total(E),rec=M.recv===''?0:+M.recv;
@@ -309,6 +336,7 @@ function printT(kind,o,pay){
  let h=`<div style="text-align:center"><b class="k">${esc(S.name)}</b><br>${kind=='cocina'?'<b class="k">COMANDA</b>':'Ticket de cobro'}<br>${new Date().toLocaleString('es-AR')}</div><hr>`;
  h+=`<b class="k">${o.type=='mesa'?'Mesa '+o.mesa:o.type=='rapida'?'Venta rápida':'Pedido: '+esc(o.client||'-')}</b>`+((o.time||o.date)?`<br>Entrega: ${o.date?lab(o.date)+' ':''}${o.time||''}`:'')+(kind=='cobro'&&o.type=='pedido'?(o.phone?`<br>Tel: ${esc(o.phone)}`:'')+(o.delivery?`<br>DOMICILIO: ${esc(o.address||'-')}`:'<br>Retira en el local'):'')+'<hr>';
  o.items.forEach(i=>{h+=kind=='cocina'?`<div class="k">${fq(i)} x ${esc(i.name)}</div>${dsc(i)?`<div style="margin:0 0 6px 8px">${esc(dsc(i))}</div>`:''}`:R(`${fq(i)} x ${esc(i.name)}`,fmt(i.price*i.qty))});
+ (o.disc||[]).forEach(d=>{if(kind=='cobro')h+=R('Promo '+esc(d.n),'-'+fmt(d.a))});
  if(o.delivery&&kind=='cobro')h+=R('Envío a domicilio',fmt(o.fee??S.fee));
  h+='<hr>';
  if(o.note)h+=`<b>Notas:</b> ${esc(o.note)}<hr>`;
@@ -316,7 +344,7 @@ function printT(kind,o,pay){
  $('#ticket').innerHTML=h;setTimeout(()=>window.print(),80)}
 
 /* ---------- acciones ---------- */
-function persistE(){if(E.type=='rapida')return;
+function persistE(){refreshDisc();if(E.type=='rapida')return;
  const L=E.web?S.web:S.orders,col=E.web?'pedidos_web':'orders',i=L.findIndex(o=>o.id==E.id);
  if(E.type=='mesa'&&!E.items.length){if(i>-1)L.splice(i,1);db.collection(col).doc(E.id).delete().catch(fail)}
  else if(E.items.length||E.client){E.isNew=false;if(i>-1)L[i]=E;else L.push(E);db.collection(col).doc(E.id).set(JSON.parse(JSON.stringify(E))).catch(fail)}}
@@ -335,7 +363,7 @@ const A={
   W.err=!W.items.length?'Agregá al menos un producto.':oddH(W.items)?'Las mitades tienen que ser de a 2.':c.length<3?'Ingresá tu nombre y apellido.':ph.length<8?'Ingresá un celular válido.':W.delivery&&W.address.trim().length<5?'Ingresá la dirección de entrega.':'';
   if(W.err)return webRender();
   W.busy=true;const id=uid();
-  db.collection('pedidos_web').doc(id).set({id,web:true,type:'pedido',client:c,phone:W.phone.trim(),address:W.delivery?W.address.trim():'',delivery:W.delivery,fee:S.fee,items:W.items.map(i=>({pid:i.pid,name:i.name,price:i.price,qty:i.qty,u:i.u||''})),note:(W.note||'').trim(),time:'',status:'nuevo',ready:false,isNew:false,ts:Date.now()})
+  db.collection('pedidos_web').doc(id).set({id,web:true,type:'pedido',client:c,phone:W.phone.trim(),address:W.delivery?W.address.trim():'',delivery:W.delivery,fee:S.fee,items:W.items.map(i=>({pid:i.pid,name:i.name,price:i.price,qty:i.qty,u:i.u||''})),note:(W.note||'').trim(),time:'',status:'nuevo',ready:false,isNew:false,ts:Date.now(),disc:promoCalc(W.items,'web'),dsig:sigOf({date:'',items:W.items})})
    .then(()=>{W.sent=true;W.busy=false;webRender()}).catch(()=>{W.busy=false;W.err='No pudimos enviar el pedido. Probá de nuevo.';webRender()})},
  deliv:()=>{E.delivery=!E.delivery;if(E.fee==null)E.fee=S.fee;editorRender()},
  wa:()=>{const nl=String.fromCharCode(10);const msg='Hola '+E.client+'! Recibimos tu pedido en '+S.name+':'+nl+E.items.map(i=>fq(i)+' x '+i.name).join(nl)+nl+(E.delivery?'Envío a domicilio: '+fmt(E.fee??S.fee)+nl:'')+'Total: '+fmt(total(E))+nl+'¿Lo confirmamos?';
@@ -354,6 +382,16 @@ const A={
  waReady:()=>{const msg='Hola '+E.client+'! Tu pedido en '+S.name+' ya está listo para retirar. Total: '+fmt(total(E))+'. ¡Te esperamos!';E.ready=true;persistE();window.open('https://wa.me/'+waNum(E.phone)+'?text='+encodeURIComponent(msg),'_blank');editorRender()},
  cal:v=>{let m=V.cm+ +v,y=V.cy;if(m<0){m=11;y--}if(m>11){m=0;y++}V.cy=y;V.cm=m;V.day=null;S.movs=[];subMovs();render()},
  calToday:()=>{const n=new Date();V.cy=n.getFullYear();V.cm=n.getMonth();V.day=dayKey(Date.now());S.movs=[];subMovs();render()},
+ promo:v=>{const p=(S.promos||[]).find(p=>p.id==v);M=p?{t:'promo',...JSON.parse(JSON.stringify(p))}:{t:'promo',name:'',type:'pct',on:true,days:[],canal:'todos',target:'all',min:2,pct:10,price:'',per:1,gift:'',gq:1};renderModal()},
+ ptype:v=>{M.type=v;if(v=='pct'&&!M.target)M.target='all';if(v!='pct'&&M.target=='all')M.target='';renderModal()},
+ pday:v=>{v=+v;M.days=M.days.includes(v)?M.days.filter(d=>d!=v):[...M.days,v];renderModal()},
+ pcanal:v=>{M.canal=v;renderModal()},
+ ptog:v=>{const p=S.promos.find(p=>p.id==v);p.on=p.on===false;save();render()},
+ psave:()=>{const T=M.type,ok=M.name.trim()&&(T=='pct'?+M.min>0&&+M.pct>0&&+M.pct<=100&&M.target:T=='tier'?+M.min>0&&+M.price>0&&M.target&&M.target!='all':+M.per>0&&+M.gq>0&&M.target&&M.target!='all'&&M.gift);
+  if(!ok){M.err=1;return renderModal()}
+  const p={id:M.id||uid(),name:M.name.trim(),type:T,on:M.on!==false,days:M.days,canal:M.canal,target:M.target||'all',min:+M.min||0,pct:+M.pct||0,price:+M.price||0,per:+M.per||1,gift:M.gift||'',gq:+M.gq||1};
+  S.promos=S.promos||[];const i=S.promos.findIndex(x=>x.id==p.id);if(i>-1)S.promos[i]=p;else S.promos.push(p);save();M=null;render()},
+ pdel:()=>{S.promos=S.promos.filter(p=>p.id!=M.id);save();M=null;render()},
  tab:v=>{if(v=='rapida'){E=newE('rapida');return editorRender()}V.tab=v;render()},
  sort:v=>{V.sort=v;render()},
  day:v=>{V.day=v;render()},
